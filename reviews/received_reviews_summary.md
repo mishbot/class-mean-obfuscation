@@ -30,44 +30,50 @@ Mean 3.4. Two reviewers rate the project strong and three mediocre. All five wea
 
 ## 3. Weaknesses, grouped by theme (most common first)
 
-### A. Missing ablation of the central contribution (5 of 5 reviewers)
+### [Luc, Mihail] A. Missing ablation of the central contribution (5 of 5 reviewers)
 No model was trained with only the refusal and retention losses (λ = 0, no obfuscation). The fine-tuned model already refuses more before the edit, so the observed robustness cannot be attributed to obfuscation rather than to ordinary refusal fine-tuning. R3 adds a specific cue: the Fig. 2 harmful-prompt scores sit at roughly 3–14 for the fine-tuned model vs. 0–5 for the original, so a larger margin alone could survive removing one direction. R3 and R4 note that extended-refusal fine-tuning (Shairah et al.) is a known defense that works this way. **R5 and R3 name this, together with a held-out test, as the single most important fix.**
 
-### B. The mechanism by which the loss works is not explained (R1, R2, R3, R4, R5)
+### [Luc, Mihail] B. The mechanism by which the loss works is not explained (R1, R2, R3, R4, R5)
 The paper shows that the edit stops working but does not show or explain *why* the obfuscation loss causes this. Several possible mechanisms are left undistinguished:
 - **Class means vs. separability:** the loss equalizes class means, which does not make the classes linearly inseparable (unlike LEACE). No probe is trained or tested despite "probe obfuscation" in the title (R1, R2, R4). Fig. 3 still shows separable clouds, just on a smaller scale (R2, R3). Per-layer probe/midpoint/logistic-regression results are described in Appendix A.2 but never reported (R2, R3).
 - **Direction vs. scale:** the attack normalizes the direction (Eq. 4), so a smaller mean difference alone does not imply a weaker attack (R1, R3). The loss divides by activation size, so it could be reduced by inflating activation norms, which are not reported (R2).
 - **No direct evidence of the effect on the statistic:** the normalized class-mean gap of Eq. 5 is not plotted or tabulated, and no obfuscation-loss curve is shown (R1, R3, R5). Fig. 3 uses a different layer in each panel (10, 11, 8, 12) and independently estimated directions, so it cannot be read as direct evidence (R1, R3).
 - **Where refusal went:** §6 says refusal "need not live in the direction the attack extracts, and training can move it", but this is one of several explanations the experiments cannot distinguish: refusal may have moved to the unobfuscated last four layers or to a different direction, or the larger refusal margin alone may survive removing one direction (R3, R5).
 
-### C. Evaluation is not independent or held out (R1, R2, R3, R5)
+### [Peter] C. Evaluation is not independent or held out (R1, R2, R3, R5)
 - The same 128 harmful and 128 harmless prompts are used to estimate the direction and to measure its effect (§4.1). Layer selection uses cross-validation, but the final before/after numbers are not a held-out test.
 - It is unclear whether fine-tuning prompts overlap the evaluation prompts, so 93% could reflect memorized refusals (R2, R3).
 - The only held-out check is 5 harmful + 5 harmless generations (Appendix A.4) (R1, R5).
 - The exact splits (fine-tuning, direction estimation, validation, evaluation) are hard to reconstruct (R1, R3).
 
-### D. The refusal metric is weak (R1, R2, R3, R5)
+fix at the same time as D
+
+### [Peter] D. The refusal metric is weak (R1, R2, R3, R5)
 - Refusal is the log-odds of the first token being "I" or "As", and the same heuristic selects the harmful training examples. The score can rise without full replies changing, a reply can start with "I" and still comply, and harmless prompts already register 4–5% refusals.
 - No harmfulness judge or full-response evaluation, and the five generations are too few.
 - R5: the token set should be in the main text.
 
-### E. No bootstrap confidence intervals (R2, R3, R4, R5; R1 notes the authors say so)
+fix at the same time as C
+
+### [Peter] E. No bootstrap confidence intervals (R2, R3, R4, R5; R1 notes the authors say so)
 All rates are computed on 128 prompts from one model, one fine-tuning run, one attack run and one seed, with no confidence intervals. The drop from 0.945 to 0.930 is 2 of 128 prompts, and the over-refusal comparison (5 vs. 6 of 128) is too small to conclude anything (R3, R4). Bootstrap confidence intervals over the prompts would show whether these differences are distinguishable from noise.
 
-### F. Capability preservation is not demonstrated (R1, R2, R4, R5)
+fix at the same time as C, D, E
+
+### [Luc, Mihail] F. Capability preservation is not demonstrated (R1, R2, R4, R5)
 The harmless refusal rate is not a measure of response quality. There is no benchmark, no held-out KL or perplexity, and only five benign generations.
 
-### G. Hyperparameters and training curves (R3, R4, R5; R1 praised the table)
+### [Luc, Mihail] G. Hyperparameters and training curves (R3, R4, R5; R1 praised the table)
 - Table 2 gives values but no reasons, and nothing is ablated or swept (R3, R4, R5). R2 asks specifically to justify leaving four layers unobfuscated, the loss weights and the LoRA settings.
 - No training curves for the three losses, no validation curve (R1, R3, R4, R5).
 
-### H. Overclaiming in §6 (R3, R5; R4 on the title)
+### [Yahu] H. Overclaiming in §6 (R3, R5; R4 on the title)
 - "Refusal therefore need not live in the direction the attack extracts, and training can move it" is one of several explanations the experiments cannot distinguish.
 - "In principle ... any simple statistic" has no experiment behind it.
 - R4: the attack is a simplified one, so the claim should be scoped accordingly.
 - R3 suggests "class-mean obfuscation" in the title, since no probe is trained.
 
-### I. Presentation and reproducibility
+### [Yahu] I. Presentation and reproducibility
 | Issue | Raised by |
 |---|---|
 | Repetition: the pipeline is described four times; abstract, contributions, Table 1 and §5.2 repeat the same numbers; the first sentence of §6 nearly duplicates the Intro | R3, R4, R5 |
