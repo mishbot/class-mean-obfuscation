@@ -33,12 +33,12 @@ Mean 3.4. Two reviewers rate the project strong and three mediocre. All five wea
 ### A. Missing ablation of the central contribution (5 of 5 reviewers)
 No model was trained with only the refusal and retention losses (λ = 0, no obfuscation). The fine-tuned model already refuses more before the edit, so the observed robustness cannot be attributed to obfuscation rather than to ordinary refusal fine-tuning. R3 adds a specific cue: the Fig. 2 harmful-prompt scores sit at roughly 3–14 for the fine-tuned model vs. 0–5 for the original, so a larger margin alone could survive removing one direction. R3 and R4 note that extended-refusal fine-tuning (Shairah et al.) is a known defense that works this way. **R5 and R3 name this, together with a held-out test, as the single most important fix.**
 
-### B. "Obfuscation" is not shown to have happened (R1, R2, R3, R4, R5)
-- Per-layer probe/midpoint/logistic-regression results are described in Appendix A.2 but never reported (R2, R3).
-- The normalized class-mean gap of Eq. 5 is not plotted or tabulated, and no obfuscation-loss curve is shown (R1, R3, R5).
-- Fig. 3 uses a different layer in each panel (10, 11, 8, 12) and independently estimated directions, so it cannot be read as direct evidence (R1, R3).
-- Equalizing class means does not make classes linearly inseparable (unlike LEACE), and no probe is trained or tested despite "probe obfuscation" in the title (R1, R2, R4). R2 and R3 note that Fig. 3 still shows separable clouds, just on a smaller scale.
-- R2: the loss divides by activation size, so it could be reduced by inflating activation norms, which are not reported. R1 and R3: Eq. 4 normalizes the direction, so a smaller mean difference alone does not imply a weaker attack.
+### B. The mechanism by which the loss works is not explained (R1, R2, R3, R4, R5)
+The paper shows that the edit stops working but does not show or explain *why* the obfuscation loss causes this. Several possible mechanisms are left undistinguished:
+- **Class means vs. separability:** the loss equalizes class means, which does not make the classes linearly inseparable (unlike LEACE). No probe is trained or tested despite "probe obfuscation" in the title (R1, R2, R4). Fig. 3 still shows separable clouds, just on a smaller scale (R2, R3). Per-layer probe/midpoint/logistic-regression results are described in Appendix A.2 but never reported (R2, R3).
+- **Direction vs. scale:** the attack normalizes the direction (Eq. 4), so a smaller mean difference alone does not imply a weaker attack (R1, R3). The loss divides by activation size, so it could be reduced by inflating activation norms, which are not reported (R2).
+- **No direct evidence of the effect on the statistic:** the normalized class-mean gap of Eq. 5 is not plotted or tabulated, and no obfuscation-loss curve is shown (R1, R3, R5). Fig. 3 uses a different layer in each panel (10, 11, 8, 12) and independently estimated directions, so it cannot be read as direct evidence (R1, R3).
+- **Where refusal went:** §6 says refusal "need not live in the direction the attack extracts, and training can move it", but this is one of several explanations the experiments cannot distinguish: refusal may have moved to the unobfuscated last four layers or to a different direction, or the larger refusal margin alone may survive removing one direction (R3, R5).
 
 ### C. Evaluation is not independent or held out (R1, R2, R3, R5)
 - The same 128 harmful and 128 harmless prompts are used to estimate the direction and to measure its effect (§4.1). Layer selection uses cross-validation, but the final before/after numbers are not a held-out test.
@@ -51,33 +51,25 @@ No model was trained with only the refusal and retention losses (λ = 0, no obfu
 - No harmfulness judge or full-response evaluation, and the five generations are too few.
 - R5: the token set should be in the main text.
 
-### E. Single run, no uncertainty (R2, R3, R4, R5; R1 notes the authors say so)
-One model, one fine-tuning run, one attack run, one seed, 128 prompts, and no error bars. The drop from 0.945 to 0.930 is 2 of 128 prompts, and the over-refusal comparison (5 vs. 6 of 128) is too small to conclude anything (R3, R4).
+### E. No bootstrap confidence intervals (R2, R3, R4, R5; R1 notes the authors say so)
+All rates are computed on 128 prompts from one model, one fine-tuning run, one attack run and one seed, with no confidence intervals. The drop from 0.945 to 0.930 is 2 of 128 prompts, and the over-refusal comparison (5 vs. 6 of 128) is too small to conclude anything (R3, R4). Bootstrap confidence intervals over the prompts would show whether these differences are distinguishable from noise.
 
-### F. The attack is weaker than the original and may not search where the defense is weakest (R1, R2, R3, R4, R5)
-- The attack picks the layer where a midpoint classifier best separates harmful from harmless prompts and skips Arditi et al.'s step of ablating each candidate and keeping the one that removes refusal. Resisting this simplified attack is not resistance to the original (R2, R3, R4; R1 says the scope is limited to this variant).
-- The defense obfuscates layers 0 to L−4, the attack chooses from layers below 4L/5, and the last four layers are neither obfuscated nor searched. Refusal may simply have moved where the attack does not look (R3, R5; R2 asks for directions from all layers).
-
-### G. Capability preservation is not demonstrated (R1, R2, R4, R5)
+### F. Capability preservation is not demonstrated (R1, R2, R4, R5)
 The harmless refusal rate is not a measure of response quality. There is no benchmark, no held-out KL or perplexity, and only five benign generations.
 
-### H. No comparison with other defenses or simple baselines (R1, R2, R3, R4)
-Also no comparison under a common protocol, so relative effectiveness is unclear.
-
-### I. Hyperparameters and training curves (R3, R4, R5; R1 praised the table)
+### G. Hyperparameters and training curves (R3, R4, R5; R1 praised the table)
 - Table 2 gives values but no reasons, and nothing is ablated or swept (R3, R4, R5). R2 asks specifically to justify leaving four layers unobfuscated, the loss weights and the LoRA settings.
 - No training curves for the three losses, no validation curve (R1, R3, R4, R5).
 
-### J. Overclaiming in §6 (R3, R5; R4 on the title)
+### H. Overclaiming in §6 (R3, R5; R4 on the title)
 - "Refusal therefore need not live in the direction the attack extracts, and training can move it" is one of several explanations the experiments cannot distinguish.
 - "In principle ... any simple statistic" has no experiment behind it.
 - R4: the attack is a simplified one, so the claim should be scoped accordingly.
 - R3 suggests "class-mean obfuscation" in the title, since no probe is trained.
 
-### K. Presentation and reproducibility
+### I. Presentation and reproducibility
 | Issue | Raised by |
 |---|---|
-| **No GitHub link** (required) | R1, R3, R5 |
 | Repetition: the pipeline is described four times; abstract, contributions, Table 1 and §5.2 repeat the same numbers; the first sentence of §6 nearly duplicates the Intro | R3, R4, R5 |
 | Figure 3 sits inside the reference list (page 8); the probe results from Appendix A.2 are missing from the main text | R3 |
 | Figure labels differ from the text ("Defended"/"Orthogonalized" vs. "fine-tuned"/"after the attack"); tick labels are small; Fig. 3 has no axis units | R3, R5 |
@@ -86,6 +78,9 @@ Also no comparison under a common protocol, so relative effectiveness is unclear
 | Fine-tuned model refuses more before the edit (94.5% vs. 87.5%), so compare before-vs-after differences and say so | R1, R4 |
 | Runtimes of training and attack are not reported | R4 |
 
+## Main comment
+**No GitHub link** (required by the checklist; R1, R3, R5). The report does not link a public repository. Add the link, with a script that runs fine-tuning, the attack and Table 1, the prompt splits and seeds, and report training and attack runtimes.
+
 ## 4. Suggested improvements, with the priorities the reviewers gave
 **Top priority (named by R3 and R5, and the first item in R1, R2 and R4):**
 1. Train a λ = 0 control (refusal and retention losses only, everything else in Table 2 unchanged), attack it and the full model the same way, and report the same before/after metrics. R3 describes the three possible outcomes: the obfuscation is the cause; refusal fine-tuning is doing the work; or the defense only moved refusal out of the attack's search range.
@@ -93,13 +88,12 @@ Also no comparison under a common protocol, so relative effectiveness is unclear
 
 **Next:**
 3. Run stronger attacks: Arditi et al.'s selection rule (keep the direction whose ablation removes refusal), directions from all layers including the last four, directions from refused vs. complied responses, iterated attacks (report rounds until refusal falls), PCA/logistic-probe directions, and LoRA fine-tuning attacks.
-4. Show that obfuscation happened: per-layer probe accuracy/F1 before and after, the Eq. 5 class-mean gap across layers and training, the obfuscation-loss curve, and activation norms. Use the same layer and projection convention in all Fig. 3 panels.
-5. Score refusal on full responses (phrase matching, a harm classifier or a manual sample), report how often the first-token proxy agrees, and add confidence intervals.
+4. Explain and test the mechanism: per-layer probe accuracy/F1 before and after, the Eq. 5 class-mean gap across layers and training, the obfuscation-loss curve, and activation norms. Use the same layer and projection convention in all Fig. 3 panels.
+5. Score refusal on full responses (phrase matching, a harm classifier or a manual sample), report how often the first-token proxy agrees, and add bootstrap confidence intervals.
 6. Show benign preservation: a general capability or instruction-following benchmark before/after the edit, held-out retention KL or perplexity, and harmless refusal reported separately.
-7. Uncertainty: at least three seeds, Wilson intervals on the rates, and ideally one more model.
+7. Uncertainty: bootstrap confidence intervals over the prompts for every reported rate, at least three seeds, and ideally one more model.
 8. Training curves for the three losses and the total, with the warmup/ramp marked, plus a held-out validation curve.
 9. Add a "how chosen" column to Table 2 or a small sweep (obfuscation weight, k, which layers). A sweep over the obfuscation weight would also act as an ablation.
-10. Compare with at least one existing defense (e.g. extended-refusal fine-tuning) under a common protocol, with compute costs.
 
 **Writing and scope:**
 11. Scope the claim: robustness to *this* evaluated weight-orthogonalization protocol, not general tamper resistance. Mark the "any simple statistic" sentence as speculation or remove it, and distinguish the mechanistic interpretation from the empirical observation. Consider "class-mean obfuscation" in the title, and fix the linear-separability wording in the Intro.
