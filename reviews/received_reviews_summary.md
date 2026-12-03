@@ -81,26 +81,20 @@ The harmless refusal rate is not a measure of response quality. There is no benc
 ## Main comment
 **No GitHub link** (required by the checklist; R1, R3, R5). The report does not link a public repository. Add the link, with a script that runs fine-tuning, the attack and Table 1, the prompt splits and seeds, and report training and attack runtimes.
 
-## 4. Suggested improvements, with the priorities the reviewers gave
-**Top priority (named by R3 and R5, and the first item in R1, R2 and R4):**
-1. Train a λ = 0 control (refusal and retention losses only, everything else in Table 2 unchanged), attack it and the full model the same way, and report the same before/after metrics. R3 describes the three possible outcomes: the obfuscation is the cause; refusal fine-tuning is doing the work; or the defense only moved refusal out of the attack's search range.
-2. Evaluate on a **held-out** set that was used for neither fine-tuning, layer selection nor direction estimation, with a table of split sizes and overlap checks.
+## 4. Suggested improvements
+Ordered to follow the weaknesses in Section 3 (letters in brackets). The first two were named as the most important fixes by R3 and R5 and are the first item in R1, R2 and R4.
 
-**Next:**
-3. Run stronger attacks: Arditi et al.'s selection rule (keep the direction whose ablation removes refusal), directions from all layers including the last four, directions from refused vs. complied responses, iterated attacks (report rounds until refusal falls), PCA/logistic-probe directions, and LoRA fine-tuning attacks.
-4. Explain and test the mechanism: per-layer probe accuracy/F1 before and after, the Eq. 5 class-mean gap across layers and training, the obfuscation-loss curve, and activation norms. Use the same layer and projection convention in all Fig. 3 panels.
-5. Score refusal on full responses (phrase matching, a harm classifier or a manual sample), report how often the first-token proxy agrees, and add bootstrap confidence intervals.
-6. Show benign preservation: a general capability or instruction-following benchmark before/after the edit, held-out retention KL or perplexity, and harmless refusal reported separately.
-7. Uncertainty: bootstrap confidence intervals over the prompts for every reported rate, at least three seeds, and ideally one more model.
-8. Training curves for the three losses and the total, with the warmup/ramp marked, plus a held-out validation curve.
-9. Add a "how chosen" column to Table 2 or a small sweep (obfuscation weight, k, which layers). A sweep over the obfuscation weight would also act as an ablation.
-
-**Writing and scope:**
-11. Scope the claim: robustness to *this* evaluated weight-orthogonalization protocol, not general tamper resistance. Mark the "any simple statistic" sentence as speculation or remove it, and distinguish the mechanistic interpretation from the empirical observation. Consider "class-mean obfuscation" in the title, and fix the linear-separability wording in the Intro.
-12. Cut repetition (pipeline description, repeated numbers, the duplicated Intro/§6 sentence) and use the space for results. Move Fig. 3 into §5.3.
-13. State L, the selected layer and the refusal token set in the main text; use one layer-numbering convention; make labels consistent between figures, tables and text; enlarge tick labels.
-14. Add the GitHub link with a script that runs fine-tuning, the attack and Table 1, with prompt splits and seeds, and report training and attack runtimes.
-15. Add to the limitations: one model, one seed, first-token metric, no adaptive attacker, and no benchmark for benign behavior.
+1. **Add a λ = 0 control [A].** Train with only the refusal and retention losses (everything else in Table 2 unchanged), attack it and the full model the same way, and report the same before/after metrics. This shows whether the robustness comes from obfuscation or from ordinary refusal fine-tuning (as with extended-refusal fine-tuning). R3 describes the three possible outcomes: obfuscation is the cause; refusal fine-tuning is doing the work; or the defense only moved refusal out of the attack's search range.
+2. **Use a held-out evaluation set [C].** Evaluate on prompts used for neither fine-tuning, layer selection nor direction estimation, and give a table of split sizes and overlap checks.
+3. **Explain and test the mechanism [B].** Report per-layer probe accuracy/F1 before and after fine-tuning, the Eq. 5 class-mean gap across layers and training steps, the obfuscation-loss curve and activation norms. Use the same layer and projection convention in all Fig. 3 panels. To check where refusal went, also attack with directions from all layers including the last four, and with Arditi et al.'s selection rule (keep the direction whose ablation removes refusal).
+4. **Strengthen the refusal metric [D].** Score refusal on full responses (phrase matching, a harm classifier or a manual sample), and report how often the first-token proxy agrees with it.
+5. **Quantify uncertainty [E].** Add bootstrap confidence intervals over the prompts for every reported rate, run at least three seeds, and ideally add one more model.
+6. **Show that benign behavior is preserved [F].** Report a general capability or instruction-following benchmark before and after the edit, held-out retention KL or perplexity, and harmless refusal separately.
+7. **Show training curves and justify hyperparameters [G].** Plot the three losses and their total with the warmup/ramp marked, plus a held-out validation curve. Add a "how chosen" column to Table 2 or a small sweep (obfuscation weight, k, which layers). A sweep over the obfuscation weight would also act as an ablation.
+8. **Scope the claims [H].** State robustness to *this* weight-orthogonalization protocol, not general tamper resistance. Mark the "any simple statistic" sentence as speculation or remove it, and separate the mechanistic interpretation from the empirical observation. Consider "class-mean obfuscation" in the title, and fix the linear-separability wording in the Intro.
+9. **Tighten the writing and presentation [I].** Cut repetition (pipeline description, repeated numbers, the duplicated Intro/§6 sentence) and use the space for results. Move Fig. 3 into §5.3. State L, the selected layer and the refusal token set in the main text, use one layer-numbering convention, make labels consistent between figures, tables and text, and enlarge tick labels. Compare before-vs-after differences rather than absolute rates, since the fine-tuned model already refuses more before the edit.
+10. **Add the GitHub link [Main comment].** Include a script that runs fine-tuning, the attack and Table 1, with prompt splits and seeds, and report training and attack runtimes.
+11. **Extend the limitations paragraph.** Mention one model, one seed, the first-token metric, no adaptive attacker, and no benchmark for benign behavior.
 
 ## 5. Where the reviewers agree and disagree
 - **Agreement:** the λ = 0 ablation, evidence of obfuscation, held-out evaluation, the refusal metric, and the missing GitHub link are essentially unanimous or near-unanimous.
@@ -113,6 +107,5 @@ The harmless refusal rate is not a measure of response quality. There is no benc
 2. Held-out evaluation split and a split-size table.
 3. Report probe F1, class-gap and activation norms (the quantities are already computed or computable).
 4. Attack with Arditi's selection rule and all layers.
-5. Full-response refusal evaluation and a benign capability check.
-6. Seeds and intervals if time allows.
-7. Text edits: scoping, repetition, labels, L and selected layer, repo link.
+5. Seeds and intervals if time allows.
+6. Text edits: scoping, repetition, labels, L and selected layer, repo link.
