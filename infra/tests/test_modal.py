@@ -264,7 +264,10 @@ class ModalAdapterTest(unittest.TestCase):
         self.assertEqual(secret.call_args.args[0]["AWS_SESSION_TOKEN"], "temporary-token")
         registry.assert_called_once_with(self.image, secret="secret")
         image.entrypoint.assert_called_once_with([])
-        image.run_commands.assert_called_once_with("/app/.venv/bin/python -m ensurepip --upgrade")
+        image.run_commands.assert_called_once_with(
+            "/app/.venv/bin/python -m ensurepip --upgrade",
+            "/app/.venv/bin/python -I -c 'import common, attack, defense, evaluation, provisioning'",
+        )
         image.add_local_python_source.assert_not_called()
         for reference in ["", "runtime:latest", self.image.split(":")[0], "https://example.com/image"]:
             with self.subTest(reference=reference), self.assertRaisesRegex(ValueError, "CS182_MODAL_IMAGE"):

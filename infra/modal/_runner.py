@@ -14,10 +14,12 @@ TRAINING_VOLUME = "cs182-runs"
 TRAINING_MOUNT = "/runs"
 # Top-level library packages installed in the image and uploaded for local-source tasks.
 LIBRARY_PACKAGES = ("common", "attack", "defense", "evaluation", "provisioning")
+# Fail image preparation, not a GPU task, on images built before the package split.
+LAYOUT_PROBE = f"/app/.venv/bin/python -I -c 'import {', '.join(LIBRARY_PACKAGES)}'"
 logger = logging.getLogger(__name__)
 # Bump when the import/adaptation recipe changes, so old prepared images cannot
 # silently stand in for the new recipe. ECR references must be immutable.
-IMAGE_ADAPTER_VERSION = "v1"
+IMAGE_ADAPTER_VERSION = "v2"  # v2: images must contain the five top-level library packages
 
 
 def aws_environment(session):
@@ -67,7 +69,7 @@ def import_runtime_image(reference, credentials):
     return (
         modal.Image.from_registry(reference, secret=modal.Secret.from_dict(registry_keys))
         .entrypoint([])
-        .run_commands("/app/.venv/bin/python -m ensurepip --upgrade")
+        .run_commands("/app/.venv/bin/python -m ensurepip --upgrade", LAYOUT_PROBE)
         .env({"VIRTUAL_ENV": "/app/.venv"})
     )
 
