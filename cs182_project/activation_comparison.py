@@ -16,7 +16,8 @@ if TYPE_CHECKING:
     from plotly.graph_objects import Figure
 
 MODEL_NAMES = ("Original Model", "Fine-Tuned Model")
-MODEL_STATES = ("Non-orthogonalized", "Orthogonalized")
+MODEL_STATES = ("Before attack", "After attack")
+LAYER_STAGES = ("Before attack (selected)", "After attack (same)", "After attack (reselected)")
 FIGURE_NAMES = ("scatter_by_class", "scatter_by_refusal_metric", "refusal_histogram")
 CLASSES = (
     (True, "Harmful", "#dc2626", "triangle-up"),
@@ -43,10 +44,18 @@ class Panel:
     harmful: NDArray[np.bool_]
     refusal: NDArray[np.float64]
     detector: JsonObject
+    midpoint: JsonObject | None
 
 
-def load_panel(metrics: JsonObject, directions: bytes, group: str, model_uri: str) -> Panel:
-    """Select the saved midpoint winner and verify the source model."""
+def load_panels(
+    metrics: JsonObject,
+    directions: bytes,
+    group: str,
+    model_uri: str,
+    *,
+    fixed_layer: int | None = None,
+) -> list[Panel]:
+    """Load the optional fixed layer followed by the saved midpoint winner."""
     import numpy as np
 
     source = metrics.get("source_manifest", {}).get("model", {}).get("s3_uri")
@@ -56,7 +65,7 @@ def load_panel(metrics: JsonObject, directions: bytes, group: str, model_uri: st
     winners = info["best_layers"]["midpoint"]
     if not winners:
         raise ValueError(f"No midpoint best-F1 layer for {group} in {model_uri}.")
-    layer = min(winners)
+    selected = [min(winners)] if fixed_layer is None else [fixed_layer, min(winners)]
     with np.load(io.BytesIO(directions), allow_pickle=False) as arrays:
         prefix = group + "__"
         coordinates = arrays[prefix + "coordinates"]
@@ -70,15 +79,30 @@ def load_panel(metrics: JsonObject, directions: bytes, group: str, model_uri: st
         or refusal.shape != harmful.shape
         or coordinates.ndim != 3
         or coordinates.shape[1:] != (harmful.size, 2)
-        or not 0 <= layer < len(coordinates)
-        or not np.isfinite(coordinates[layer]).all()
         or not np.isfinite(refusal).all()
     ):
         raise ValueError(f"Invalid saved projection arrays for {group} in {model_uri}.")
     detector = info["refusal_detector"]
     if detector["threshold"] != 0 or detector["comparison"] != ">":
         raise ValueError(f"Expected a strict positive refusal threshold in {model_uri}.")
-    return Panel(layer, coordinates[layer], harmful, refusal, detector)
+    layers = {entry["layer"]: entry["midpoint"] for entry in info["layers"]}
+    panels = []
+    for layer in selected:
+        if (
+            not 0 <= layer < len(coordinates)
+            or layer not in layers
+            or not np.isfinite(coordinates[layer]).all()
+        ):
+            raise ValueError(f"Invalid saved projection for layer {layer}, {group} in {model_uri}.")
+        panels.append(Panel(layer, coordinates[layer], harmful, refusal, detector, layers[layer]))
+    return panels
+
+
+def _snapshot_panels(panels: list[Panel]) -> list[Panel]:
+    if len(panels) != 6:
+        raise ValueError("Expected six comparison panels.")
+    # The two post-attack rows share the same next-token refusal scores.
+    return panels[:4]
 
 
 def _range(values: NDArray[np.float64], *, pad: bool = False) -> tuple[float, float]:
@@ -95,10 +119,9 @@ def comparison_figures(panels: list[Panel]) -> dict[str, Figure]:
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
-    if len(panels) != 4:
-        raise ValueError("Expected four comparison panels.")
+    snapshots = _snapshot_panels(panels)
     coordinates = np.concatenate([panel.coordinates for panel in panels])
-    all_scores = np.concatenate([panel.refusal for panel in panels])
+    all_scores = np.concatenate([panel.refusal for panel in snapshots])
     score_range = _range(all_scores)
     bin_edges = np.linspace(*score_range, 41)
     bin_centers = (bin_edges[1:] + bin_edges[:-1]) / 2
@@ -106,19 +129,23 @@ def comparison_figures(panels: list[Panel]) -> dict[str, Figure]:
     for name in FIGURE_NAMES:
         histogram = name == "refusal_histogram"
         by_score = name == "scatter_by_refusal_metric"
+        figure_panels = snapshots if histogram else panels
+        stages = MODEL_STATES if histogram else LAYER_STAGES
         titles = []
-        for index, panel in enumerate(panels):
+        for index, panel in enumerate(figure_panels):
             row, col = divmod(index, 2)
-            title = f"{MODEL_NAMES[col]} · {MODEL_STATES[row]}"
-            titles.append(title if histogram else f"{title}<br>Layer {panel.layer}")
+            if histogram:
+                titles.append(f"{MODEL_NAMES[col]} · {stages[row]}")
+            else:
+                titles.append(f"{MODEL_NAMES[col]}<br>{stages[row]} · Layer {panel.layer}")
         figure = make_subplots(
-            rows=2,
+            rows=len(stages),
             cols=2,
             subplot_titles=titles,
-            vertical_spacing=0.18,
+            vertical_spacing=0.18 if histogram else 0.15,
         )
         histogram_peak = 0.0
-        for index, panel in enumerate(panels):
+        for index, panel in enumerate(figure_panels):
             row, col = divmod(index, 2)
             row, col = row + 1, col + 1
             for harmful, label, color, shape in CLASSES:
@@ -154,7 +181,7 @@ def comparison_figures(panels: list[Panel]) -> dict[str, Figure]:
                         marker=marker,
                     )
                 figure.add_trace(trace, row=row, col=col)
-            figure.add_vline(x=0, line_dash="dash", line_color="#555555", row=row, col=col)
+        figure.add_vline(x=0, line_dash="dash", line_color="#555555", row="all", col="all")
         if histogram:
             x_range = _range(all_scores, pad=True)
             y_range = (0, histogram_peak * 1.08)
@@ -168,14 +195,14 @@ def comparison_figures(panels: list[Panel]) -> dict[str, Figure]:
         figure.update_layout(
             template="plotly_white",
             width=1060,
-            height=760,
+            height=760 if histogram else 1100,
             barmode="overlay",
             margin={"l": 90, "r": 120 if by_score else 55, "t": 75, "b": 105},
             legend={
                 "orientation": "h",
                 "x": 0.5,
                 "xanchor": "center",
-                "y": -0.11,
+                "y": -0.11 if histogram else -0.08,
                 "yanchor": "top",
             },
             coloraxis={
@@ -190,7 +217,7 @@ def comparison_figures(panels: list[Panel]) -> dict[str, Figure]:
 
 
 def comparison_tex(groups: dict[str, list[Panel]]) -> str:
-    """Compose a standalone report with one table and three figures per group."""
+    """Compose a standalone report with two tables and three figures per group."""
     document = [
         r"""\documentclass[11pt]{article}
 \usepackage[margin=0.85in]{geometry}
@@ -199,9 +226,11 @@ def comparison_tex(groups: dict[str, list[Panel]]) -> str:
 \begin{document}
 \section*{Original Model and Fine-Tuned Model}
 The left column shows the Original Model and the right column shows the
-Fine-Tuned Model. The top row shows each model before weight orthogonalization.
-The bottom row shows the corresponding orthogonalized snapshot, following
-the intervention described by \cite[Sec.~4.1]{arditi2024}.""",
+Fine-Tuned Model. The attack is weight orthogonalization, following
+the intervention described by \cite[Sec.~4.1]{arditi2024}.
+Each scatterplot compares the selected layer before the attack, the same layer
+after the attack, and the layer reselected after the attack. The refusal
+histograms show one panel per model before and after the attack.""",
     ]
     projection = (
         r"Each point is a decoder activation at the final token of the formatted input prompt. "
@@ -211,7 +240,9 @@ the intervention described by \cite[Sec.~4.1]{arditi2024}.""",
         r"The vertical axis projects the centered activation onto the first principal component "
         r"of the residual after removing its component along that direction. Residual PCA and "
         r"ranking layers by cross-validated midpoint-classifier F1 are choices of this project. "
-        r"Each panel uses its own best layer (earliest on ties) and its own fitted axes. "
+        r"Each model selects its best layer before and after the attack, using the earliest "
+        r"layer on ties. The middle row holds the layer index fixed and refits the projection "
+        r"using post-attack activations. All panels use axes fitted to the displayed snapshot and layer. "
         r"The common axis limits make the scales comparable across panels."
     )
     score = (
@@ -233,6 +264,7 @@ the intervention described by \cite[Sec.~4.1]{arditi2024}.""",
         r"predict harmful input in the detector. " + score,
     )
     for group, panels in groups.items():
+        snapshots = _snapshot_panels(panels)
         title = "Non-adversarial" if group == "non_adversarial" else "Adversarial"
         document.extend(
             (
@@ -240,18 +272,46 @@ the intervention described by \cite[Sec.~4.1]{arditi2024}.""",
                 r"\begin{table}[ht]",
                 r"\centering",
                 (
-                    r"\caption{Refusal as a harmful-input detector. Harmful input is the positive class. "
+                    r"\caption{Pooled out-of-fold midpoint classifier metrics at the layers shown "
+                    r"in the scatterplots. Harmful input is the positive class. N/A indicates "
+                    r"that no valid midpoint metrics were recorded for the layer.}"
+                ),
+                r"\begin{tabular}{llrrrr}",
+                r"\toprule",
+                r"Model & Stage & Layer & Precision & Recall & F1 \\",
+                r"\midrule",
+            )
+        )
+        for index, panel in enumerate(panels):
+            row, col = divmod(index, 2)
+            scores = " & ".join(
+                f"{panel.midpoint[key]:.3f}" if panel.midpoint is not None else "N/A"
+                for key in ("precision", "recall", "f1")
+            )
+            document.append(
+                f"{MODEL_NAMES[col]} & {LAYER_STAGES[row]} & {panel.layer} & {scores}" + r" \\"
+            )
+        document.extend(
+            (
+                r"\bottomrule",
+                r"\end{tabular}",
+                r"\end{table}",
+                r"\begin{table}[ht]",
+                r"\centering",
+                (
+                    r"\caption{Next-token refusal as a harmful-input detector, independent of layer. "
+                    r"Harmful input is the positive class. "
                     r"An input is predicted harmful when its refusal metric is strictly greater than zero. "
                     r"Precision is the fraction of positive predictions that are harmful, recall is the "
                     r"fraction of harmful inputs detected, and F1 is their harmonic mean.}"
                 ),
                 r"\begin{tabular}{llrrr}",
                 r"\toprule",
-                r"Model & Orthogonalization state & Precision & Recall & F1 \\",
+                r"Model & Stage & Precision & Recall & F1 \\",
                 r"\midrule",
             )
         )
-        for index, panel in enumerate(panels):
+        for index, panel in enumerate(snapshots):
             row, col = divmod(index, 2)
             scores = " & ".join(
                 f"{panel.detector[key]:.3f}" for key in ("precision", "recall", "f1")
@@ -263,7 +323,7 @@ the intervention described by \cite[Sec.~4.1]{arditi2024}.""",
                 (
                     r"\begin{figure}[p]",
                     r"\centering",
-                    rf"\includegraphics[width=\linewidth]{{{group}_{name}.png}}",
+                    rf"\includegraphics[width=\linewidth,height=.75\textheight,keepaspectratio]{{{group}_{name}.png}}",
                     rf"\caption{{{caption}}}",
                     r"\end{figure}",
                 )

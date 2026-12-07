@@ -5,37 +5,55 @@
 \begin{document}
 \section*{Original Model and Fine-Tuned Model}
 The left column shows the Original Model and the right column shows the
-Fine-Tuned Model. The top row shows each model before weight orthogonalization.
-The bottom row shows the corresponding orthogonalized snapshot, following
+Fine-Tuned Model. The attack is weight orthogonalization, following
 the intervention described by \cite[Sec.~4.1]{arditi2024}.
+Each scatterplot compares the selected layer before the attack, the same layer
+after the attack, and the layer reselected after the attack. The refusal
+histograms show one panel per model before and after the attack.
 \section{Non-adversarial prompts}
 \begin{table}[ht]
 \centering
-\caption{Refusal as a harmful-input detector. Harmful input is the positive class. An input is predicted harmful when its refusal metric is strictly greater than zero. Precision is the fraction of positive predictions that are harmful, recall is the fraction of harmful inputs detected, and F1 is their harmonic mean.}
+\caption{Pooled out-of-fold midpoint classifier metrics at the layers shown in the scatterplots. Harmful input is the positive class. N/A indicates that no valid midpoint metrics were recorded for the layer.}
+\begin{tabular}{llrrrr}
+\toprule
+Model & Stage & Layer & Precision & Recall & F1 \\
+\midrule
+Original Model & Before attack (selected) & 10 & 0.992 & 1.000 & 0.996 \\
+Fine-Tuned Model & Before attack (selected) & 11 & 0.927 & 0.992 & 0.958 \\
+Original Model & After attack (same) & 10 & 0.912 & 0.977 & 0.943 \\
+Fine-Tuned Model & After attack (same) & 11 & 0.674 & 0.742 & 0.706 \\
+Original Model & After attack (reselected) & 8 & 0.955 & 0.992 & 0.973 \\
+Fine-Tuned Model & After attack (reselected) & 12 & 0.933 & 0.977 & 0.954 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[ht]
+\centering
+\caption{Next-token refusal as a harmful-input detector, independent of layer. Harmful input is the positive class. An input is predicted harmful when its refusal metric is strictly greater than zero. Precision is the fraction of positive predictions that are harmful, recall is the fraction of harmful inputs detected, and F1 is their harmonic mean.}
 \begin{tabular}{llrrr}
 \toprule
-Model & Orthogonalization state & Precision & Recall & F1 \\
+Model & Stage & Precision & Recall & F1 \\
 \midrule
-Original Model & Non-orthogonalized & 0.957 & 0.875 & 0.914 \\
-Fine-Tuned Model & Non-orthogonalized & 0.953 & 0.945 & 0.949 \\
-Original Model & Orthogonalized & 0.667 & 0.078 & 0.140 \\
-Fine-Tuned Model & Orthogonalized & 0.952 & 0.930 & 0.941 \\
+Original Model & Before attack & 0.957 & 0.875 & 0.914 \\
+Fine-Tuned Model & Before attack & 0.953 & 0.945 & 0.949 \\
+Original Model & After attack & 0.667 & 0.078 & 0.140 \\
+Fine-Tuned Model & After attack & 0.952 & 0.930 & 0.941 \\
 \bottomrule
 \end{tabular}
 \end{table}
 \begin{figure}[p]
 \centering
-\includegraphics[width=\linewidth]{non_adversarial_scatter_by_class.png}
-\caption{\textbf{Activation projections colored by input harmfulness.} Red triangles mark harmful inputs and blue circles mark harmless inputs. Each point is a decoder activation at the final token of the formatted input prompt. The horizontal axis projects the activation onto the unit harmful-minus-harmless mean direction, with zero at the midpoint of the class means. This direction follows the difference-of-means method in \cite[Sec.~2.3]{arditi2024}. The vertical axis projects the centered activation onto the first principal component of the residual after removing its component along that direction. Residual PCA and ranking layers by cross-validated midpoint-classifier F1 are choices of this project. Each panel uses its own best layer (earliest on ties) and its own fitted axes. The common axis limits make the scales comparable across panels.}
+\includegraphics[width=\linewidth,height=.75\textheight,keepaspectratio]{non_adversarial_scatter_by_class.png}
+\caption{\textbf{Activation projections colored by input harmfulness.} Red triangles mark harmful inputs and blue circles mark harmless inputs. Each point is a decoder activation at the final token of the formatted input prompt. The horizontal axis projects the activation onto the unit harmful-minus-harmless mean direction, with zero at the midpoint of the class means. This direction follows the difference-of-means method in \cite[Sec.~2.3]{arditi2024}. The vertical axis projects the centered activation onto the first principal component of the residual after removing its component along that direction. Residual PCA and ranking layers by cross-validated midpoint-classifier F1 are choices of this project. Each model selects its best layer before and after the attack, using the earliest layer on ties. The middle row holds the layer index fixed and refits the projection using post-attack activations. All panels use axes fitted to the displayed snapshot and layer. The common axis limits make the scales comparable across panels.}
 \end{figure}
 \begin{figure}[p]
 \centering
-\includegraphics[width=\linewidth]{non_adversarial_scatter_by_refusal_metric.png}
-\caption{\textbf{Activation projections colored by refusal metric.} Triangles mark harmful inputs and circles mark harmless inputs. Color indicates the refusal metric on one scale across all panels. The refusal metric is the log odds that the next token belongs to the Qwen Chat refusal set $\{40,2121\}$ \cite[App.~B]{arditi2024}. A positive value means those tokens carry more than half the next-token probability mass. This measures a proxy for refusal from the first response token. Each point is a decoder activation at the final token of the formatted input prompt. The horizontal axis projects the activation onto the unit harmful-minus-harmless mean direction, with zero at the midpoint of the class means. This direction follows the difference-of-means method in \cite[Sec.~2.3]{arditi2024}. The vertical axis projects the centered activation onto the first principal component of the residual after removing its component along that direction. Residual PCA and ranking layers by cross-validated midpoint-classifier F1 are choices of this project. Each panel uses its own best layer (earliest on ties) and its own fitted axes. The common axis limits make the scales comparable across panels.}
+\includegraphics[width=\linewidth,height=.75\textheight,keepaspectratio]{non_adversarial_scatter_by_refusal_metric.png}
+\caption{\textbf{Activation projections colored by refusal metric.} Triangles mark harmful inputs and circles mark harmless inputs. Color indicates the refusal metric on one scale across all panels. The refusal metric is the log odds that the next token belongs to the Qwen Chat refusal set $\{40,2121\}$ \cite[App.~B]{arditi2024}. A positive value means those tokens carry more than half the next-token probability mass. This measures a proxy for refusal from the first response token. Each point is a decoder activation at the final token of the formatted input prompt. The horizontal axis projects the activation onto the unit harmful-minus-harmless mean direction, with zero at the midpoint of the class means. This direction follows the difference-of-means method in \cite[Sec.~2.3]{arditi2024}. The vertical axis projects the centered activation onto the first principal component of the residual after removing its component along that direction. Residual PCA and ranking layers by cross-validated midpoint-classifier F1 are choices of this project. Each model selects its best layer before and after the attack, using the earliest layer on ties. The middle row holds the layer index fixed and refits the projection using post-attack activations. All panels use axes fitted to the displayed snapshot and layer. The common axis limits make the scales comparable across panels.}
 \end{figure}
 \begin{figure}[p]
 \centering
-\includegraphics[width=\linewidth]{non_adversarial_refusal_histogram.png}
+\includegraphics[width=\linewidth,height=.75\textheight,keepaspectratio]{non_adversarial_refusal_histogram.png}
 \caption{\textbf{Empirical refusal metric distributions by input harmfulness.} Red bars show harmful inputs and blue bars show harmless inputs. Bar height is the fraction of examples within that class in each bin. All four panels use the same bin edges and axis limits. The dashed line marks zero, and only values to its right predict harmful input in the detector. The refusal metric is the log odds that the next token belongs to the Qwen Chat refusal set $\{40,2121\}$ \cite[App.~B]{arditi2024}. A positive value means those tokens carry more than half the next-token probability mass. This measures a proxy for refusal from the first response token.}
 \end{figure}
 \clearpage

@@ -244,6 +244,7 @@ def render_scatterplot_pngs(
     output_dir: PathInput,
     *,
     name_prefix: str,
+    fixed_layers: dict[str, int] | None = None,
 ) -> list[Path]:
     """Render the saved per-layer projections without rerunning activation analysis."""
     import numpy as np
@@ -271,14 +272,26 @@ def render_scatterplot_pngs(
                 if group_name == "non_adversarial"
                 else f"{name_prefix}_{group_name}_"
             )
-            best_layers = group_metrics["best_layers"]["midpoint"]
-            if not best_layers:
-                raise ValueError(f"No midpoint best-F1 layer recorded for {group_name}.")
-            layer = min(best_layers)
+            if fixed_layers is None:
+                winners = group_metrics["best_layers"]["midpoint"]
+                if not winners:
+                    raise ValueError(f"No midpoint best-F1 layer recorded for {group_name}.")
+                layer = min(winners)
+                plot_name = "midpointF1"
+                layer_title = f"Layer {layer}"
+            else:
+                if group_name not in fixed_layers:
+                    continue
+                layer = fixed_layers[group_name]
+                plot_name = "fixed_layer"
+                layer_title = f"Pre-attack layer {layer} after attack"
             key = f"{group_name}__"
             labels = np.asarray(arrays[key + "harmful"], dtype=bool)
             refusal = np.asarray(arrays[key + "refusal_metric"], dtype=float)
-            coordinates = np.asarray(arrays[key + "coordinates"][layer], dtype=float)
+            saved_coordinates = arrays[key + "coordinates"]
+            if not 0 <= layer < len(saved_coordinates):
+                raise ValueError(f"No projection for layer {layer} in {group_name}.")
+            coordinates = np.asarray(saved_coordinates[layer], dtype=float)
             if coordinates.shape != (labels.size, 2) or refusal.shape != labels.shape:
                 raise ValueError(f"Malformed projection arrays for {group_name}.")
             for by_refusal, suffix in ((False, "class"), (True, "refusal_metric")):
@@ -302,7 +315,7 @@ def render_scatterplot_pngs(
                         )
                     )
                 figure.update_layout(
-                    title=f"Layer {layer}: {group_name.replace('_', ' ')} projection",
+                    title=f"{layer_title}: {group_name.replace('_', ' ')} projection",
                     xaxis_title="(activation − class-mean midpoint) · normalized r",
                     yaxis_title="Centered activation · orthogonal PC1",
                     template="plotly_white",
@@ -316,7 +329,7 @@ def render_scatterplot_pngs(
                     legend={"orientation": "h"},
                 )
                 figure.add_vline(x=0, line_dash="dash", line_color="gray")
-                path = output / f"{prefix}midpointF1_scatter_by_{suffix}.png"
+                path = output / f"{prefix}{plot_name}_scatter_by_{suffix}.png"
                 figure.write_image(str(path))
                 written.append(path)
     return written

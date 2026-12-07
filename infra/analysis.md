@@ -74,10 +74,13 @@ uv run --locked --extra analysis python infra/scripts/regenerate_experiment_scat
   reports/activations/original-experiment-TIMESTAMP.json
 ```
 
-The script writes class-colored and refusal-metric-colored midpoint best-F1
-plots for both `original_analysis` and `orthogonalized_analysis` to
+The script writes class-colored and refusal-metric-colored plots for the
+pre-attack midpoint best-F1 layer, that same layer after the attack, and the
+post-attack midpoint best-F1 layer to
 `report_v1/images/ROLE-experiment-EXPERIMENT_ID/`. Open `ROLEqwen_report.html`
 and `ROLEqwen_orthogonalized_report.html` from the same folder in a browser.
+The post-attack plots at the pre-attack layer have `_orthogonalized_fixed_layer_`
+in their filenames. Their axes are fitted to the post-attack activations.
 Here `ROLE` is `original` for the base Qwen snapshot and `defended` for its
 suffixed variant. Each experiment's orthogonalized snapshot uses the same role.
 The script prints both local paths before rendering the PNGs. The `analysis`
@@ -94,7 +97,10 @@ uv run --locked --extra analysis python infra/scripts/compare_activation_experim
 
 The first checkpoint must use the original `Qwen-1_8B-Chat` snapshot. The
 second must use a suffixed model name such as `Qwen-1_8B-Chat-merged-EXAMPLE`.
-The script compares both orthogonalization states and prints the path to
+For each prompt group, the script writes two six-panel scatterplots and a
+table of cross-validated midpoint precision, recall, and F1 at the displayed
+layers. The separate refusal table and histogram compare next-token refusal
+before and after the attack for each model. The script prints the path to
 `comparison.tex`. The TeX and accompanying PNGs are written together under
 `report_v1/images/compare-original-ORIGINAL_ID-defended-DEFENDED_ID/` unless you pass
 `--output-dir`. Run `pdflatex comparison.tex` twice from that directory to

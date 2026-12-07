@@ -127,6 +127,23 @@ class ScatterplotRegenerationTest(unittest.TestCase):
             self.assertEqual([item[1] for item in written], [[1.0], [1.0]])
             self.assertTrue(all(path.read_bytes() == b"png" for path in paths))
 
+            with patch.object(go.Figure, "write_image", fake_write_image):
+                fixed = render_scatterplot_pngs(
+                    metrics,
+                    arrays.getvalue(),
+                    output,
+                    name_prefix="originalqwen_orthogonalized",
+                    fixed_layers={"non_adversarial": 1},
+                )
+            self.assertEqual(
+                [path.name for path in fixed],
+                [
+                    "originalqwen_orthogonalized_fixed_layer_scatter_by_class.png",
+                    "originalqwen_orthogonalized_fixed_layer_scatter_by_refusal_metric.png",
+                ],
+            )
+            self.assertEqual([item[1] for item in written[2:]], [[2.0], [2.0]])
+
 
 if __name__ == "__main__":
     unittest.main()

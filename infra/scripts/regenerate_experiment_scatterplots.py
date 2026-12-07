@@ -44,8 +44,20 @@ def main() -> int:
             s3.download_file(bucket, key, str(report))
             print(report, flush=True)
 
+        fixed_layers = {}
         for stage, name_prefix in completed:
             metrics, directions = download_analysis_plot_artifacts(s3, experiment[stage])
+            if stage == "original_analysis":
+                fixed_layers = {
+                    group: min(info["best_layers"]["midpoint"])
+                    for group, info in metrics["groups"].items()
+                    if info["best_layers"]["midpoint"]
+                }
+            else:
+                for path in render_scatterplot_pngs(
+                    metrics, directions, output_dir, name_prefix=name_prefix, fixed_layers=fixed_layers
+                ):
+                    print(path)
             for path in render_scatterplot_pngs(
                 metrics, directions, output_dir, name_prefix=name_prefix
             ):

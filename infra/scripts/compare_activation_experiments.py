@@ -13,7 +13,7 @@ from cs182_project.activation_comparison import (
     MODEL_NAMES,
     comparison_figures,
     comparison_tex,
-    load_panel,
+    load_panels,
     validate_model_role,
 )
 from cs182_project.activation_report import analysis_stages, download_analysis_plot_artifacts
@@ -88,10 +88,16 @@ def main() -> int:
                     print("Skipping adversarial figures because some analyses omit that group.",
                           file=sys.stderr)
                 continue
-            groups[group] = [
-                load_panel(metrics, directions, group, model)
-                for metrics, directions, model in artifacts
+            before = [
+                load_panels(metrics, directions, group, model)[0]
+                for metrics, directions, model in artifacts[:2]
             ]
+            after = [
+                load_panels(metrics, directions, group, model, fixed_layer=baseline.layer)
+                for baseline, (metrics, directions, model) in zip(before, artifacts[2:], strict=True)
+            ]
+            fixed, reselected = zip(*after, strict=True)
+            groups[group] = [*before, *fixed, *reselected]
         output.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".comparison-", dir=output) as temporary:
             from kaleido import write_fig_from_object_sync
