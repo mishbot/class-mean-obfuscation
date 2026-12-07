@@ -223,9 +223,36 @@ __marimo__/
 
 # Project
 .DS_Store
-.python-version
 data/
 qwen_obfuscated_lora/
+
+# Model weights and numerical artifacts live in S3 and Modal volumes, never in git.
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.gguf
+*.npz
+*.npy
+*.parquet
+
+# Credentials and per-user tool settings.
+.env.*
+!.env.example
+.modal.toml
+*.pem
+.claude/settings.local.json
+
+# Editors: share only the workspace settings and recommended extensions.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+
+# Course materials, papers and reviews (local only).
+knowledge/
+
 # OpenTofu local state and deployment inputs (commit provider lock files).
 **/.terraform/
 *.tfstate
