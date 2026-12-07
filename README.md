@@ -10,12 +10,21 @@ Arditi et al. remove refusal from chat models by ablating one direction: the dif
 ## Layout
 
 ```
+common/         shared base: types, model and dataset storage, Qwen loading, inference, activation collection
+attack/         Arditi et al. pipeline: activation analysis, refusal-direction selection, reports, weight orthogonalization
+defense/        defender fine-tuning: training data, losses, training loop, streamed statistics
+evaluation/     held-out refusal benchmarks, scoring and report; paired validation outputs
+provisioning/   model and dataset seeding, Modal checkpoint import, image builds, environment discovery
+infra/          Modal entry points, CLI scripts, tests, Terraform, CodeBuild and the runtime Dockerfile
 legacy/v1/      the original pipeline that trained the paper's fine-tuned model (v1)
+report_v1/      paper sections and generated report artifacts
+reviews/        peer-review summary and task allocation
 ```
 
-The S3-backed pipeline is the `cs182_project/` package, with AWS and Modal tooling
-under `infra/` (see [infra/README.md](infra/README.md)). Paper sections and generated
-report artifacts are in `report_v1/`.
+The five library folders install together as one distribution, `cs182-project`.
+`common/` imports no other folder, and the other four import only `common/`;
+`infra/tests/test_layout.py` enforces this. See [infra/README.md](infra/README.md)
+for the AWS and Modal tooling.
 
 ## Legacy v1 pipeline
 
@@ -50,7 +59,7 @@ Data splits are written once to `/runs/data` on the `cs182-runs` Volume and reus
 - Bailey et al. (2024). [Obfuscated Activations Bypass LLM Latent-Space Defenses](https://arxiv.org/abs/2412.09565)
 - Tamirisa et al. (2024). [Tamper-Resistant Safeguards for Open-Weight LLMs](https://arxiv.org/abs/2408.00761)
 
-## CS182_project and infra usage
+## Library and infra usage
 
 See [infra/README.md](infra/README.md) for the Qwen GPU development environment.
 Runtime images are built and tested in [AWS CodeBuild](infra/codebuild/README.md)
@@ -102,7 +111,8 @@ WildGuardMix is available explicitly with `--dataset wildguardmix`.
 Collection defaults to the training partition; existing activation runs need
 recollection to include next-token probabilities.
 
-Python core functionality lives in the installable `cs182_project` package.
+Python core functionality lives in the installable `common`, `attack`, `defense`,
+`evaluation` and `provisioning` packages.
 Use `uv sync --locked` for the library, `--extra seed` for archival, or
 `--extra runtime` for inference and activations. Run scripts with `uv run`
 and the corresponding extra. See the infrastructure README for examples.
@@ -134,7 +144,7 @@ uv run --locked ruff format --check .
 uv run --locked --all-extras python -m unittest discover -s infra/tests -v
 ```
 
-Pyright and Ruff check only `cs182_project`. Every library function, including
+Pyright and Ruff check only the five library packages. Every library function, including
 private helpers and nested callbacks, requires parameter and return annotations.
 The checks target the library's minimum supported Python version, 3.10; the
 runtime environment remains Python 3.11.12. Imports used only for annotations

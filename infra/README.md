@@ -43,9 +43,10 @@ quota (at least 4) and that `g4dn.xlarge` capacity exists in the selected AZ.
 
 ## Python library and local setup
 
-The installable distribution is `cs182-project`, imported as `cs182_project`.
-Core snapshot, seeding, inference, and activation functionality lives in the
-root-level package. `infra/scripts/*.py` provides argument parsing, client setup,
+The installable distribution is `cs182-project`, imported as the `common`, `attack`,
+`defense`, `evaluation` and `provisioning` packages.
+Snapshot storage, inference and activation collection live in `common`; seeding and
+model import live in `provisioning`. `infra/scripts/*.py` provides argument parsing, client setup,
 and terminal output. Install the project before running those scripts directly.
 
 From the repository root:
@@ -70,14 +71,14 @@ parsed command-line arguments. For example, after installing the `seed` extra:
 
 ```python
 import boto3
-from cs182_project.seeding import seed_dataset
+from provisioning.seeding import seed_dataset
 
 uri = seed_dataset(boto3.client("s3"), bucket="YOUR_DATASET_BUCKET")
 print(uri)
 ```
 
-Use `cs182_project.inference.generate` for a local model snapshot, or
-`cs182_project.activations.collect` with explicit keyword arguments for an S3
+Use `common.inference.generate` for a local model snapshot, or
+`common.activations.collect` with explicit keyword arguments for an S3
 activation run. Functions return results and raise exceptions; progress uses
 standard Python logging. CLI adapters configure logging to stderr.
 

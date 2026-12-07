@@ -181,7 +181,7 @@ To derive a baseline for the launcher's SDK permissions during development:
 
 ```bash
 uvx iam-policy-autopilot@latest generate-policies \
-  "$PWD/cs182_project/builds.py" --service-hints codebuild logs ecr \
+  "$PWD/provisioning/builds.py" --service-hints codebuild logs ecr \
   --tf-dir "$PWD/infra/persistent" --pretty
 ```
 

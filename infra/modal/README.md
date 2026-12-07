@@ -56,7 +56,8 @@ available when selected again. Keep the printed URIs and image tag
 with experiment results when reproducing a run. You can also set the variables
 explicitly; an image digest (`REPOSITORY@sha256:...`) works. The image must use the current runtime
 layout: Python 3.11 and project dependencies installed in `/app/.venv`, with the
-`cs182_project` library installed. Its model and dataset snapshots must have
+library packages (`common`, `attack`, `defense`, `evaluation`,
+`provisioning`) installed. Its model and dataset snapshots must have
 the completion manifests described in [the infrastructure guide](../README.md).
 
 The `modal` extra installs the local Modal SDK and AWS SDK, without downloading
@@ -178,7 +179,7 @@ Volume storage, and AWS requests/data transfer are billed by their providers.
 
 The only local source uploaded with the worker is `infra.modal`. Core project
 code and ML dependencies come from the selected ECR image. Publish a new image
-to use changes to `cs182_project`; editing the checkout alone does not update
+to use changes to the library packages; editing the checkout alone does not update
 remote model behavior. The Modal image adaptation clears the inference Docker
 entrypoint and enables pip in the image's existing virtual environment only
 during explicit preparation.
@@ -490,7 +491,7 @@ defaults with, for example,
 `--config-json '{"steps":100,"stats_every_steps":10,"stats_flush_seconds":30}'`.
 Local output defaults to `reports/training/defended-RUN_ID/`. Local training also accepts
 `--output-dir` and `--device`. Configuration defaults live in
-`cs182_project.training`.
+`defense.training`.
 
 Each run publishes `run.json`, `summary.json`, and ordered
 `batches/<start-record>-<end-record>.jsonl` objects under

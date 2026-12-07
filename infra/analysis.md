@@ -3,7 +3,7 @@
 Analysis reads a completed activation run from S3, creates a standalone Plotly
 report, and exports the report and numerical artifacts to the dedicated
 `cs182-cddr-ACCOUNT-REGION-analyses` bucket. Core computation, rendering, and
-publication live in `cs182_project`, independently of EC2 or Modal.
+publication live in the `attack` package, independently of EC2 or Modal.
 
 By default **only non-adversarial samples are analyzed**. Pass
 `--include-adversarial` to add a completely separate adversarial analysis.
