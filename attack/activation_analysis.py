@@ -10,7 +10,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, cast
 
-from ._types import JsonObject
+from common._types import JsonObject
+
 from .activation_runs import ActivationRun
 
 if TYPE_CHECKING:

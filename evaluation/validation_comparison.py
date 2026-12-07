@@ -8,11 +8,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject, PathInput
-from .dataset_artifacts import download_dataset, read_prompt_rows
-from .dataset_partition import load_partition, partition_uri
-from .inference import generate_many
-from .model_artifacts import MANIFEST, download_model, sha256
+from common._types import JsonObject, PathInput
+from common.dataset_artifacts import download_dataset, read_prompt_rows
+from common.dataset_partition import load_partition, partition_uri
+from common.inference import generate_many
+from common.model_artifacts import MANIFEST, download_model, sha256
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client

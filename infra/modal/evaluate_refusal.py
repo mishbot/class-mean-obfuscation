@@ -8,8 +8,8 @@ from tempfile import TemporaryDirectory
 
 import modal
 
-from cs182_project.refusal_evaluation import prepare_evaluation
-from cs182_project.refusal_report import write_report
+from evaluation.refusal_evaluation import prepare_evaluation
+from evaluation.refusal_report import write_report
 from infra.modal._runner import modal_image_name, run_task
 
 app = modal.App("cs182-refusal-evaluation-cli")

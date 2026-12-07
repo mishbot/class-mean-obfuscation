@@ -5,7 +5,7 @@ import argparse
 import logging
 import sys
 
-from cs182_project.seeding import seed_dataset
+from provisioning.seeding import seed_dataset
 
 
 def main():

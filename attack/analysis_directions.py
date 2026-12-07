@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject
-from .model_artifacts import parse_s3_uri
+from common._types import JsonObject
+from common.model_artifacts import parse_s3_uri
 
 if TYPE_CHECKING:
     from datetime import datetime

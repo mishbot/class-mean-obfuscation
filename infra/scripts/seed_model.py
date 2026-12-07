@@ -5,8 +5,8 @@ import argparse
 import logging
 import sys
 
-from cs182_project.model_artifacts import MODEL_NAME, MODEL_REVISION
-from cs182_project.seeding import seed_model, validate_model_destination
+from common.model_artifacts import MODEL_NAME, MODEL_REVISION
+from provisioning.seeding import seed_model, validate_model_destination
 
 
 def main():

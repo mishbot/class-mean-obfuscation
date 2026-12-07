@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ._types import JsonObject
+from common._types import JsonObject
 
 if TYPE_CHECKING:
     from torch import Tensor

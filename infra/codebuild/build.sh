@@ -54,8 +54,16 @@ docker buildx build "${build_args[@]}" --load \
 
 # Require the real ML dependencies; a missing dependency must not silently skip
 # the tiny local model tests. No model download or AWS calls are needed.
-docker run --rm --network none --entrypoint python "$image" \
-  -c 'import torch, transformers, pyarrow, sklearn, plotly, cs182_project'
+# Import from /tmp so the installed packages are tested, not the /app source copies,
+# and check that no dependency also installs one of the generic top-level names.
+docker run --rm --network none --workdir /tmp --entrypoint python "$image" -c '
+import importlib.metadata, torch, transformers, pyarrow, sklearn, plotly
+import common, attack, defense, evaluation, provisioning
+owners = importlib.metadata.packages_distributions()
+for name in ("common", "attack", "defense", "evaluation", "provisioning"):
+    found = sorted(owner.replace("_", "-").lower() for owner in owners.get(name, []))
+    assert found == ["cs182-project"], f"{name} is installed by {found}"
+'
 # Expose source-only test imports while testing the runtime package from the image.
 docker run --rm --network none --entrypoint python \
   -e PYTHONPATH=/test-source \

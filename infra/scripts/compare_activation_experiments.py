@@ -9,16 +9,16 @@ import re
 import sys
 from tempfile import TemporaryDirectory
 
-from cs182_project.activation_comparison import (
+from attack.activation_comparison import (
     MODEL_NAMES,
     comparison_figures,
     comparison_tex,
     load_panels,
     validate_model_role,
 )
-from cs182_project.activation_report import analysis_stages, download_analysis_plot_artifacts
-from cs182_project.model_artifacts import parse_s3_uri
-from cs182_project.report_paths import label_report_path
+from attack.activation_report import analysis_stages, download_analysis_plot_artifacts
+from common.model_artifacts import parse_s3_uri
+from common.report_paths import label_report_path
 
 
 def read_experiment(path: Path, *, defended: bool) -> dict:

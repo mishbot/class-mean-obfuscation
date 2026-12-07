@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._types import PathInput
+from common._types import PathInput
 
 if TYPE_CHECKING:
     from boto3.session import Session

@@ -2,8 +2,8 @@
 
 import modal
 
-from cs182_project.analysis_directions import DEFAULT_RHAT
-from cs182_project.model_artifacts import parse_s3_uri
+from attack.analysis_directions import DEFAULT_RHAT
+from common.model_artifacts import parse_s3_uri
 from infra.modal._runner import run_task
 
 app = modal.App("cs182-modal-orthogonalization-cli")

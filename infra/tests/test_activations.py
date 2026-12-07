@@ -12,11 +12,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-from cs182_project import activations as collect
-from cs182_project import dataset_artifacts as dataset
-from cs182_project import dataset_partition as partition
-from cs182_project import model_artifacts as artifacts
-from cs182_project import seeding as seed_dataset
+from common import activations as collect
+from common import dataset_artifacts as dataset
+from common import dataset_partition as partition
+from common import model_artifacts as artifacts
+from provisioning import seeding as seed_dataset
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 ML_AVAILABLE = all(importlib.util.find_spec(name) for name in ["torch", "transformers", "pyarrow"])
@@ -201,8 +201,8 @@ class DatasetSeedingTest(unittest.TestCase):
 def tiny_qwen():
     import torch
     from transformers import AutoModelForCausalLM, GenerationConfig
-    from cs182_project._model_config import load_local_model_config
-    from cs182_project.qwen_model import load_tokenizer
+    from common._model_config import load_local_model_config
+    from common.qwen_model import load_tokenizer
 
     fixtures = Path(__file__).parent/'fixtures'/'original_qwen'
     torch.manual_seed(0)
@@ -317,7 +317,7 @@ class ExtractionTest(unittest.TestCase):
                 dataset_s3_uri="s3://datasets/dataset", output_s3_uri="s3://activations/runs",
                 split="train", sample_size=5, seed=0, batch_size=2, max_input_tokens=64,
             )
-            with patch("cs182_project.activations.load_model") as load:
+            with patch("common.activations.load_model") as load:
                 with self.assertRaisesRegex(ValueError, "partition_dataset.py"):
                     collect.collect(s3, **vars(args))
                 load.assert_not_called()
@@ -335,7 +335,7 @@ class ExtractionTest(unittest.TestCase):
             self.assertFalse(set(manifest['selected_source_row_indices']) & set(membership['splits']['validation']))
             self.assertEqual(manifest['dataset']['partition']['s3_uri'], partition_uri)
             self.assertEqual(manifest['schema_version'], 2)
-            from cs182_project.activation_runs import load_activation_run
+            from attack.activation_runs import load_activation_run
             loaded = load_activation_run(s3, uri)
             self.assertEqual(loaded.top_token_ids.shape, (5, 100))
             self.assertEqual(len(set(zip(loaded.harmful, loaded.adversarial))), 4)
@@ -343,7 +343,7 @@ class ExtractionTest(unittest.TestCase):
             self.assertEqual(len(list((root / "cache").rglob("*.parquet"))), 2)
             uploads = len(s3.uploads)
             args.max_input_tokens = 2
-            with patch("cs182_project.activations.load_model") as load:
+            with patch("common.activations.load_model") as load:
                 with self.assertRaisesRegex(ValueError, "Source row"):
                     collect.collect(s3, **vars(args))
                 load.assert_not_called()

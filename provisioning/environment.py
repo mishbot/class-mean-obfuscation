@@ -7,9 +7,9 @@ import os
 import re
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject
-from .dataset_artifacts import CORPUS_ID, CORPUS_NAME, DATASET_ID, validate_dataset_manifest
-from .model_artifacts import (
+from common._types import JsonObject
+from common.dataset_artifacts import CORPUS_ID, CORPUS_NAME, DATASET_ID, validate_dataset_manifest
+from common.model_artifacts import (
     MANIFEST,
     MODEL_ID,
     MODEL_NAME,

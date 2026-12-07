@@ -3,17 +3,17 @@
 import os
 import modal
 
-from cs182_project.model_artifacts import MODEL_NAME, MODEL_REVISION
-from cs182_project.model_import import model_bucket
-from cs182_project.seeding import validate_model_destination
-from infra.modal._runner import aws_environment
+from common.model_artifacts import MODEL_NAME, MODEL_REVISION
+from provisioning.model_import import model_bucket
+from provisioning.seeding import validate_model_destination
+from infra.modal._runner import LIBRARY_PACKAGES, aws_environment
 from infra.modal._seed_worker import execute_seed
 
 app = modal.App('cs182-modal-model-seed')
 image = (modal.Image.debian_slim(python_version='3.11')
          .apt_install('git', 'git-lfs')
          .uv_pip_install('boto3==1.38.23', 'botocore==1.38.46', 's3transfer==0.13.1', uv_version='0.10.4')
-         .add_local_python_source('cs182_project', 'infra.modal'))
+         .add_local_python_source(*LIBRARY_PACKAGES, 'infra.modal'))
 
 
 @app.local_entrypoint()

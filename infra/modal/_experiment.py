@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 import tempfile
 import uuid
 
-from cs182_project.model_artifacts import MANIFEST, parse_s3_uri, validate_manifest
+from common.model_artifacts import MANIFEST, parse_s3_uri, validate_manifest
 
 STAGES = ("seed_model", "partition", "original_activations", "original_analysis",
           "orthogonalized_model", "orthogonalized_activations", "orthogonalized_analysis")
@@ -89,7 +89,7 @@ def check_sizes(s3, bucket, prefix, entries, *, relative=False):
 
 
 def snapshot(s3, uri, *, dataset=False, pins=None):
-    from cs182_project.dataset_artifacts import validate_dataset_manifest
+    from common.dataset_artifacts import validate_dataset_manifest
 
     uri = uri.rstrip("/")
     value, digest = document(s3, f"{uri}/{MANIFEST}", pins)
@@ -100,7 +100,7 @@ def snapshot(s3, uri, *, dataset=False, pins=None):
 
 
 def activation(s3, uri, pins=None):
-    from cs182_project.activation_runs import _validate_manifest
+    from attack.activation_runs import _validate_manifest
 
     value, digest = document(s3, uri, pins)
     bucket, key = parse_s3_uri(uri)
@@ -113,7 +113,7 @@ def activation(s3, uri, pins=None):
 
 
 def analysis(s3, uri, pins=None):
-    from cs182_project.analysis_directions import _artifacts
+    from attack.analysis_directions import _artifacts
 
     manifest_uri = uri.rsplit("/", 1)[0] + "/manifest.json"
     value, digest = document(s3, manifest_uri, pins)
@@ -128,7 +128,7 @@ def analysis(s3, uri, pins=None):
 
 def prepare_request(s3, task, options, runtime_image, pins):
     """Pin metadata and resolve implicit partition selection before submission."""
-    from cs182_project.dataset_partition import load_partition, partition_uri
+    from common.dataset_partition import load_partition, partition_uri
 
     options = dict(options)
     inputs = {}
@@ -200,14 +200,14 @@ def validate_result(s3, request, uri):
                     or value["direction"].get("selector") != options["rhat"]):
                 raise ValueError("Orthogonalized model provenance differs")
         else:
-            from cs182_project.model_artifacts import MODEL_ID
+            from common.model_artifacts import MODEL_ID
 
             if (uri != f"s3://{options['bucket']}/{options['prefix']}"
                     or value.get("revision") != options["revision"] or value.get("model_id") != MODEL_ID
                     or value.get("upstream", {}).get("provider") != "modelscope"):
                 raise ValueError("Seeded model destination, identity, or revision differs")
     elif task == "partition_dataset":
-        from cs182_project.dataset_partition import load_partition, partition_uri
+        from common.dataset_partition import load_partition, partition_uri
 
         source = options["dataset_s3_uri"]
         dataset, digest = snapshot(s3, source, dataset=True)

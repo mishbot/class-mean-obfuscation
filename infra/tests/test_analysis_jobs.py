@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from cs182_project import analysis_jobs as jobs
+from attack import analysis_jobs as jobs
 from test_activation_analysis import AVAILABLE, fixture_run
 from test_activations import MemoryS3
 

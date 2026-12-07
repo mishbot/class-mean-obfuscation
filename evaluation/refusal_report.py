@@ -6,7 +6,8 @@ import json
 import tempfile
 from pathlib import Path
 
-from ._types import JsonObject, PathInput
+from common._types import JsonObject, PathInput
+
 from .refusal_evaluation import BOOTSTRAP_SAMPLES, BOOTSTRAP_SEED, MAX_NEW_TOKENS, bootstrap_rates
 
 BENCHMARK_LABELS = {"harmbench": "HarmBench", "jailbreakbench": "JailbreakBench"}

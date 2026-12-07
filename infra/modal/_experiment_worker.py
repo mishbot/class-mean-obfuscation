@@ -23,7 +23,7 @@ def execute_stage(request, attempt):
 
             result = execute_seed(**options)
         elif task == "partition_dataset":
-            from cs182_project.dataset_partition import publish_partition
+            from common.dataset_partition import publish_partition
 
             with tempfile.TemporaryDirectory(prefix="cs182-partition-") as directory:
                 result = publish_partition(s3, cache_dir=directory, **options)

@@ -12,6 +12,8 @@ CACHE_VOLUME = "cs182-project-cache"
 CACHE_MOUNT = "/snapshot-cache"
 TRAINING_VOLUME = "cs182-runs"
 TRAINING_MOUNT = "/runs"
+# Top-level library packages installed in the image and uploaded for local-source tasks.
+LIBRARY_PACKAGES = ("common", "attack", "defense", "evaluation", "provisioning")
 logger = logging.getLogger(__name__)
 # Bump when the import/adaptation recipe changes, so old prepared images cannot
 # silently stand in for the new recipe. ECR references must be immutable.
@@ -131,7 +133,7 @@ def execute_task(task, options):
     import boto3
     if task == "train_defense":
         from botocore.config import Config
-        from cs182_project.training import train
+        from defense.training import train
 
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         output_volume = modal.Volume.from_name(TRAINING_VOLUME)
@@ -166,25 +168,25 @@ def execute_task(task, options):
             logger.warning("Could not restore the snapshot cache; fetching from S3", exc_info=True)
         try:
             if task == "infer":
-                from cs182_project.inference import generate
-                from cs182_project.model_artifacts import download_model
+                from common.inference import generate
+                from common.model_artifacts import download_model
 
                 directory = download_model(s3, options["model_s3_uri"], f"{working}/models")
                 return generate(directory, options["prompt"], options["max_new_tokens"], options["device"])
             if task == "orthogonalize_model":
-                from cs182_project.weight_orthogonalization import orthogonalize_model
+                from attack.weight_orthogonalization import orthogonalize_model
 
                 return orthogonalize_model(s3, cache_dir=working, **options)
             if task == "compare_validation_outputs":
-                from cs182_project.validation_comparison import compare_validation_outputs
+                from evaluation.validation_comparison import compare_validation_outputs
 
                 comparison_options = {key: value for key, value in options.items() if key != "device"}
                 return compare_validation_outputs(s3, cache_dir=working, **comparison_options)
             if task == "evaluate_refusal":
-                from cs182_project.refusal_evaluation import score_checkpoints
+                from evaluation.refusal_evaluation import score_checkpoints
 
                 return score_checkpoints(s3, cache_dir=working, **options)
-            from cs182_project.activations import collect
+            from common.activations import collect
 
             return collect(s3, cache_dir=working, **options)
         finally:
@@ -210,7 +212,7 @@ def run_task(task, options, *, gpu="T4", timeout=3600, reference=None, region=No
     credentials = aws_environment(session)
     image = runtime_image(reference)
     if task in {"compare_validation_outputs", "evaluate_refusal"}:
-        image = image.add_local_python_source("cs182_project")
+        image = image.add_local_python_source(*LIBRARY_PACKAGES)
     volume = modal.Volume.from_name(CACHE_VOLUME, create_if_missing=True, version=2)
     volumes = {CACHE_MOUNT: volume}
     if task == "train_defense":

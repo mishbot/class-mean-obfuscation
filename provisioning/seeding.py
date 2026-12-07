@@ -13,9 +13,9 @@ from os import fspath
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from ._types import ArtifactFile, DatasetHub, JsonObject, PathInput
-from .dataset_artifacts import DATASET_ID, DATASET_URL, SPLITS, validate_dataset_manifest
-from .model_artifacts import (
+from common._types import ArtifactFile, DatasetHub, JsonObject, PathInput
+from common.dataset_artifacts import DATASET_ID, DATASET_URL, SPLITS, validate_dataset_manifest
+from common.model_artifacts import (
     MANIFEST,
     MODEL_ID,
     MODEL_NAME,
@@ -148,7 +148,7 @@ def seed_dataset(
 ) -> str:
     """Seed the default processed corpus, or explicitly archive WildGuardMix."""
     if dataset == "refusal-direction":
-        from .processed_datasets import seed_corpus
+        from common.processed_datasets import seed_corpus
 
         if revision != "main" or hub is not None:
             raise ValueError(

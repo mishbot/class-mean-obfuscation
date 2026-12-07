@@ -5,7 +5,7 @@ import argparse
 import os
 import sys
 
-from cs182_project.dataset_partition import publish_partition
+from common.dataset_partition import publish_partition
 
 
 def main():

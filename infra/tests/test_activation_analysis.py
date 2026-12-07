@@ -12,9 +12,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cs182_project import activation_analysis as analysis
-from cs182_project import activation_report as report
-from cs182_project import activation_runs as runs
+from attack import activation_analysis as analysis
+from attack import activation_report as report
+from attack import activation_runs as runs
 
 AVAILABLE = all(importlib.util.find_spec(name) for name in ["numpy", "pyarrow", "sklearn", "plotly"])
 if AVAILABLE:
@@ -91,7 +91,7 @@ class MemoryRunS3:
 @unittest.skipUnless(AVAILABLE, "Install the analysis extra")
 class ActivationLoadingTest(unittest.TestCase):
     def setUp(self):
-        from cs182_project.activations import activation_schema
+        from common.activations import activation_schema
 
         self.run = fixture_run()
         self.s3 = MemoryRunS3()

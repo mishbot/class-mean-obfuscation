@@ -8,9 +8,9 @@ from tempfile import NamedTemporaryFile
 
 import modal
 
-from cs182_project.model_artifacts import parse_s3_uri
-from cs182_project.report_paths import label_report_path, model_role
-from cs182_project.validation_comparison import validation_comparison_tex
+from common.model_artifacts import parse_s3_uri
+from common.report_paths import label_report_path, model_role
+from evaluation.validation_comparison import validation_comparison_tex
 from infra.modal._runner import run_task
 
 app = modal.App("cs182-validation-comparison-cli")

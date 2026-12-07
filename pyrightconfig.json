@@ -1,7 +1,7 @@
 {
-  "include": ["cs182_project"],
-  "exclude": ["infra"],
-  "ignore": ["infra"],
+  "include": ["common", "attack", "defense", "evaluation", "provisioning"],
+  "exclude": ["infra", "legacy"],
+  "ignore": ["infra", "legacy"],
   "typeCheckingMode": "standard",
   "pythonVersion": "3.10",
   "venvPath": ".",

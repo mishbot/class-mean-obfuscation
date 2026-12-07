@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from cs182_project import inference
+from common import inference
 
 
 @unittest.skipUnless(all(importlib.util.find_spec(name) for name in

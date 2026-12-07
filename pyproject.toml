@@ -57,14 +57,26 @@ runtime = [
 ]
 
 [tool.setuptools.package-data]
-cs182_project = ["third_party/refusal_direction/*"]
+common = ["third_party/refusal_direction/*"]
 
 [tool.setuptools.packages.find]
-include = ["cs182_project*"]
+include = [
+    "common", "common.*",
+    "attack", "attack.*",
+    "defense", "defense.*",
+    "evaluation", "evaluation.*",
+    "provisioning", "provisioning.*",
+]
 
 [tool.ruff]
-include = ["cs182_project/**/*.py"]
-extend-exclude = ["infra"]
+include = [
+    "common/**/*.py",
+    "attack/**/*.py",
+    "defense/**/*.py",
+    "evaluation/**/*.py",
+    "provisioning/**/*.py",
+]
+extend-exclude = ["infra", "legacy"]
 force-exclude = true
 target-version = "py310"
 line-length = 100

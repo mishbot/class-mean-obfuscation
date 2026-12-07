@@ -4,8 +4,8 @@
 import argparse
 import sys
 
-from cs182_project.inference import generate
-from cs182_project.model_artifacts import download_model, parse_s3_uri
+from common.inference import generate
+from common.model_artifacts import download_model, parse_s3_uri
 
 
 def main():

@@ -12,9 +12,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-from cs182_project.dataset_artifacts import CORPUS_FILES, CORPUS_ID, DATASET_ID, SPLITS
-from cs182_project.environment import discover_modal_environment
-from cs182_project.model_artifacts import MANIFEST, MODEL_ID, MODEL_REVISION
+from common.dataset_artifacts import CORPUS_FILES, CORPUS_ID, DATASET_ID, SPLITS
+from provisioning.environment import discover_modal_environment
+from common.model_artifacts import MANIFEST, MODEL_ID, MODEL_REVISION
 from test_model_scripts import FakeS3
 
 INFRA = Path(__file__).resolve().parents[1]

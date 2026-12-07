@@ -8,8 +8,8 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from cs182_project.dataset_artifacts import validate_dataset_manifest
-from cs182_project.model_artifacts import MANIFEST, sha256, validate_manifest
+from common.dataset_artifacts import validate_dataset_manifest
+from common.model_artifacts import MANIFEST, sha256, validate_manifest
 
 logger = logging.getLogger(__name__)
 

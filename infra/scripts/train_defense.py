@@ -24,8 +24,8 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if not args.retry_dir:
-        from cs182_project.training import DRY_RUN, training_config
-        from cs182_project.model_artifacts import parse_s3_uri
+        from defense.training import DRY_RUN, training_config
+        from common.model_artifacts import parse_s3_uri
 
         for name in ("model_s3_uri", "dataset_s3_uri", "run_name"):
             if not getattr(args, name):
@@ -50,7 +50,7 @@ def main():
         connect_timeout=5, read_timeout=10,
     ))
     if args.retry_dir:
-        from cs182_project.training_stats import TrainingStats, write_json
+        from defense.training_stats import TrainingStats, write_json
 
         stats = TrainingStats(s3, args.retry_dir)
         pending = stats.flush()
@@ -61,7 +61,7 @@ def main():
         pending = stats.flush()
         print(json.dumps({"pending_batches": pending}))
         return 1 if pending else 0
-    from cs182_project.training import train
+    from defense.training import train
     summary = train(
         s3, model_s3_uri=args.model_s3_uri, dataset_s3_uri=args.dataset_s3_uri,
         stats_s3_uri=args.stats_s3_uri,

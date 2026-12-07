@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 import sys
 
-from cs182_project.analysis_jobs import run_analysis
-from cs182_project.model_artifacts import parse_s3_uri
+from attack.analysis_jobs import run_analysis
+from common.model_artifacts import parse_s3_uri
 
 
 def main():

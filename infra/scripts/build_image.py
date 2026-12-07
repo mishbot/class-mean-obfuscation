@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 import sys
 
-from cs182_project.builds import build_runtime_image
+from provisioning.builds import build_runtime_image
 
 
 def main():

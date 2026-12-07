@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from cs182_project import training, training_data
+from defense import training, training_data
 
 ML = all(importlib.util.find_spec(name) for name in ("torch", "transformers", "peft", "pyarrow"))
 
@@ -65,9 +65,9 @@ class TinyTrainingTest(unittest.TestCase):
 
     def test_tiny_original_qwen_training_merge_reload_and_published_collection(self):
         from test_activations import MemoryS3, tiny_qwen
-        from cs182_project.activations import activation_batches, prepare_inputs
-        from cs182_project.model_artifacts import download_model
-        from cs182_project.qwen_model import format_chat, load_model, load_tokenizer
+        from common.activations import activation_batches, prepare_inputs
+        from common.model_artifacts import download_model
+        from common.qwen_model import format_chat, load_model, load_tokenizer
 
         model, tokenizer = tiny_qwen()
         s3 = MemoryS3()
@@ -106,7 +106,7 @@ class TinyTrainingTest(unittest.TestCase):
 
             # Statistics failures must not turn completed optimization into a
             # failed run, and fresh credentials must recover the same queue.
-            from cs182_project.training_stats import TrainingStats
+            from defense.training_stats import TrainingStats
             original_put = s3.put_object
             def offline_stats(**kwargs):
                 if kwargs["Bucket"] == "stats":
@@ -115,7 +115,7 @@ class TinyTrainingTest(unittest.TestCase):
             s3.put_object = offline_stats
             with patch.object(training, "training_prompts", return_value=(["harm"], ["benign"], {})), \
                  patch.object(training, "base_target", side_effect=target), \
-                 self.assertLogs("cs182_project.training_stats", level="WARNING"):
+                 self.assertLogs("defense.training_stats", level="WARNING"):
                 offline = training.train(
                     s3, model_s3_uri="s3://models/base", dataset_s3_uri="s3://datasets/pinned",
                     stats_s3_uri="s3://stats/runs", model_output_s3_uri="s3://models/trained",

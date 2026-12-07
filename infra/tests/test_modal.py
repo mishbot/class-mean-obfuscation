@@ -14,8 +14,8 @@ from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-from cs182_project import model_artifacts as artifacts
-from cs182_project import dataset_artifacts as datasets
+from common import model_artifacts as artifacts
+from common import dataset_artifacts as datasets
 from test_activations import MemoryS3, dataset_snapshot
 from test_model_scripts import FakeS3
 
@@ -389,7 +389,7 @@ class ModalAdapterTest(unittest.TestCase):
                 patch.object(evaluate_refusal, "find_spec", return_value=object()), \
                 patch.object(evaluate_refusal, "prepare_evaluation", return_value=(selected, provenance)), \
                 patch.object(evaluate_refusal, "write_report") as report, \
-                patch("cs182_project.refusal_evaluation.score_checkpoints", return_value={}) as score:
+                patch("evaluation.refusal_evaluation.score_checkpoints", return_value={}) as score:
             output = Path(directory) / "report"
             evaluate_refusal.main(
                 "s3://models/original", "s3://models/defended",
@@ -441,8 +441,8 @@ class ModalAdapterTest(unittest.TestCase):
                     patch("boto3.client", return_value="s3"), \
                     patch("infra.modal._cache.SnapshotCache") as cache, \
                     patch.object(runner.modal.Volume, "from_name") as volume, \
-                    patch("cs182_project.model_artifacts.download_model", return_value="/model"), \
-                    patch("cs182_project.inference.generate", return_value="answer") as generate, \
+                    patch("common.model_artifacts.download_model", return_value="/model"), \
+                    patch("common.inference.generate", return_value="answer") as generate, \
                     patch.object(runner.logging, "basicConfig"), \
                     patch("sys.stdout", new_callable=io.StringIO) as stdout:
                 if failure:
@@ -464,7 +464,7 @@ class ModalAdapterTest(unittest.TestCase):
                 patch("infra.modal._cache.SnapshotCache") as cache, \
                 patch.object(runner.modal.Volume, "from_name") as volume, \
                 patch.object(runner.logging, "basicConfig"), \
-                patch("cs182_project.activations.collect", return_value="s3://results/run/manifest.json") as collect:
+                patch("common.activations.collect", return_value="s3://results/run/manifest.json") as collect:
             cache.return_value.publish.side_effect = OSError("Volume unavailable")
             with self.assertLogs(runner.logger, level="WARNING"):
                 self.assertEqual(runner.execute_task("collect_activations", options),

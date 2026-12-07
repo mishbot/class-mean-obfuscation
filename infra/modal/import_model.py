@@ -5,15 +5,15 @@ from pathlib import Path, PurePosixPath
 
 import modal
 
-from cs182_project.model_import import model_bucket
-from infra.modal._runner import aws_environment
+from provisioning.model_import import model_bucket
+from infra.modal._runner import LIBRARY_PACKAGES, aws_environment
 from infra.modal._import_worker import execute_import
 
 app = modal.App("cs182-modal-model-import")
 image = (modal.Image.debian_slim(python_version="3.11")
          .uv_pip_install("boto3==1.38.23", "botocore==1.38.46", "s3transfer==0.13.1",
                          uv_version="0.10.4")
-         .add_local_python_source("cs182_project", "infra.modal"))
+         .add_local_python_source(*LIBRARY_PACKAGES, "infra.modal"))
 
 
 

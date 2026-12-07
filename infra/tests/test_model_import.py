@@ -6,8 +6,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from cs182_project.model_artifacts import MANIFEST, download_model
-from cs182_project.model_import import import_model
+from common.model_artifacts import MANIFEST, download_model
+from provisioning.model_import import import_model
 from test_activations import MemoryS3
 
 

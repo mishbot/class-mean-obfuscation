@@ -8,13 +8,13 @@ from pathlib import Path
 import re
 import sys
 
-from cs182_project.activation_report import (
+from attack.activation_report import (
     analysis_stages,
     download_analysis_plot_artifacts,
     render_scatterplot_pngs,
 )
-from cs182_project.model_artifacts import parse_s3_uri
-from cs182_project.report_paths import model_role
+from common.model_artifacts import parse_s3_uri
+from common.report_paths import model_role
 
 
 def main() -> int:

@@ -2,7 +2,7 @@
 
 import modal
 
-from cs182_project.model_artifacts import parse_s3_uri
+from common.model_artifacts import parse_s3_uri
 from infra.modal._runner import run_task
 
 app = modal.App("cs182-modal-infer-cli")

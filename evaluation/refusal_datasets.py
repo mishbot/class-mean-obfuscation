@@ -10,9 +10,9 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject, PathInput
-from .model_artifacts import MANIFEST, download_snapshot, sha256, validate_files
-from .processed_datasets import _cached_file, _request
+from common._types import JsonObject, PathInput
+from common.model_artifacts import MANIFEST, download_snapshot, sha256, validate_files
+from common.processed_datasets import _cached_file, _request
 
 if TYPE_CHECKING:
     import pyarrow as pa

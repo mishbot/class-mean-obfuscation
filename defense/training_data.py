@@ -6,12 +6,12 @@ import json
 import random
 from typing import TYPE_CHECKING, Any, cast
 
-from ._types import JsonObject, PathInput
-from .activations import next_token_statistics
-from .dataset_artifacts import download_dataset, read_prompt_rows
-from .dataset_partition import load_partition, partition_uri
-from .model_artifacts import MANIFEST, sha256
-from .qwen_model import format_chat
+from common._types import JsonObject, PathInput
+from common.activations import next_token_statistics
+from common.dataset_artifacts import download_dataset, read_prompt_rows
+from common.dataset_partition import load_partition, partition_uri
+from common.model_artifacts import MANIFEST, sha256
+from common.qwen_model import format_chat
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client

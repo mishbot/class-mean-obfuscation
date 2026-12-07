@@ -14,9 +14,9 @@ if AVAILABLE:
     import numpy as np
     import plotly.graph_objects as go
 
-    from cs182_project.activation_report import render_scatterplot_pngs
+    from attack.activation_report import render_scatterplot_pngs
 
-from cs182_project.activation_report import download_analysis_plot_artifacts
+from attack.activation_report import download_analysis_plot_artifacts
 from infra.scripts.regenerate_experiment_scatterplots import analysis_stages
 
 

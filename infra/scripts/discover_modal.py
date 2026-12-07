@@ -5,7 +5,7 @@ import argparse
 import os
 import sys
 
-from cs182_project.environment import discover_modal_environment
+from provisioning.environment import discover_modal_environment
 
 
 def main():

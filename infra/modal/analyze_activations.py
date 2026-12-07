@@ -4,7 +4,7 @@ import os
 
 import modal
 
-from cs182_project.model_artifacts import parse_s3_uri
+from common.model_artifacts import parse_s3_uri
 from infra.modal._runner import aws_environment, execute_analysis, runtime_image
 
 app = modal.App("cs182-modal-analysis-cli")

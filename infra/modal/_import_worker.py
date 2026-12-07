@@ -7,7 +7,7 @@ def execute_import(source_path, bucket, name, source):
     import logging
     import boto3
     from botocore.config import Config
-    from cs182_project.model_import import import_model
+    from provisioning.model_import import import_model
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     s3 = boto3.client("s3", config=Config(retries={"mode": "standard", "max_attempts": 5}))

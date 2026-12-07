@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cs182_project import refusal_datasets as datasets
-from cs182_project import refusal_evaluation as evaluation
-from cs182_project import refusal_report as report
-from cs182_project.model_artifacts import MANIFEST
+from evaluation import refusal_datasets as datasets
+from evaluation import refusal_evaluation as evaluation
+from evaluation import refusal_report as report
+from common.model_artifacts import MANIFEST
 from test_activations import MemoryS3
 from test_processed_datasets import source_fixtures
 
@@ -27,7 +27,6 @@ def _legacy_refusal_phrases():
 
 
 REFUSAL_PHRASES = _legacy_refusal_phrases()
-
 
 def _rows(*prompts):
     return [{"prompt_id": str(index), "prompt": prompt} for index, prompt in enumerate(prompts)]
@@ -78,7 +77,7 @@ class RefusalEvaluationTest(unittest.TestCase):
         self.assertEqual(fixed["difference"]["ci95"], [1, 1])
 
     def test_pinned_preflight_and_report(self):
-        from cs182_project import dataset_artifacts, dataset_partition, processed_datasets
+        from common import dataset_artifacts, dataset_partition, processed_datasets
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

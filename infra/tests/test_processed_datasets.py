@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cs182_project import activations, dataset_artifacts as artifacts, dataset_partition as partition
-from cs182_project import processed_datasets as corpus
-from cs182_project.model_artifacts import MANIFEST
+from common import activations, dataset_artifacts as artifacts, dataset_partition as partition
+from common import processed_datasets as corpus
+from common.model_artifacts import MANIFEST
 from test_activations import MemoryS3
 
 AVAILABLE = importlib.util.find_spec('pyarrow') is not None
@@ -67,7 +67,7 @@ class ProcessedCorpusTest(unittest.TestCase):
             for item in manifest['sources']:
                 self.assertEqual(item['name'],artifacts.CORPUS_FILES[manifest['sources'].index(item)].removesuffix('.parquet'))
                 self.assertEqual(rows[item['row_offset']:item['row_offset']+item['row_count']],pq.read_table(local/item['file']).to_pylist())
-            from cs182_project.model_artifacts import sha256
+            from common.model_artifacts import sha256
             membership,_=partition.load_partition(s3,partition.partition_uri(uri,manifest),manifest,sha256(local/MANIFEST),len(rows))
             train=set(membership['splits']['train'])
             validation=set(membership['splits']['validation'])

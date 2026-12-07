@@ -6,9 +6,9 @@ import io
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject
-from .model_artifacts import parse_s3_uri
-from .report_paths import model_role
+from common._types import JsonObject
+from common.model_artifacts import parse_s3_uri
+from common.report_paths import model_role
 
 if TYPE_CHECKING:
     import numpy as np

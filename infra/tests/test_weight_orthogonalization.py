@@ -9,15 +9,15 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from cs182_project import model_artifacts as artifacts
-from cs182_project import weight_orthogonalization as orthogonalization
+from common import model_artifacts as artifacts
+from attack import weight_orthogonalization as orthogonalization
 from test_activations import MemoryS3, tiny_qwen
 
 AVAILABLE = all(importlib.util.find_spec(name) for name in ('torch', 'transformers', 'numpy', 'safetensors'))
 if AVAILABLE:
     import numpy as np
     import torch
-    from cs182_project.qwen_model import load_model
+    from common.qwen_model import load_model
 
 
 class AnalysisS3(MemoryS3):

@@ -5,8 +5,8 @@ import argparse
 import logging
 import sys
 
-from cs182_project.activations import collect
-from cs182_project.model_artifacts import parse_s3_uri
+from common.activations import collect
+from common.model_artifacts import parse_s3_uri
 
 
 def main():

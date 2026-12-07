@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject, PathInput
-from .model_artifacts import parse_s3_uri
+from common._types import JsonObject, PathInput
+from common.model_artifacts import parse_s3_uri
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client

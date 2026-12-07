@@ -6,7 +6,7 @@ import json
 
 import boto3
 
-from cs182_project.refusal_datasets import seed_refusal_datasets
+from evaluation.refusal_datasets import seed_refusal_datasets
 
 
 def main() -> None:

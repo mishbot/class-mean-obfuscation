@@ -8,8 +8,8 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject, PathInput
-from .model_artifacts import publish_model_snapshot
+from common._types import JsonObject, PathInput
+from common.model_artifacts import publish_model_snapshot
 
 if TYPE_CHECKING:
     from boto3.session import Session

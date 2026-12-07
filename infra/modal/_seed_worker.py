@@ -6,7 +6,7 @@ def execute_seed(bucket, revision, prefix):
     import tempfile
     import boto3
     from botocore.config import Config
-    from cs182_project.seeding import seed_model
+    from provisioning.seeding import seed_model
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     with tempfile.TemporaryDirectory(prefix="cs182-modelscope-") as directory:

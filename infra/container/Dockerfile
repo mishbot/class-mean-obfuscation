@@ -14,7 +14,11 @@ COPY pyproject.toml uv.lock /app/
 # Cache dependencies independently of the project implementation.
 RUN uv sync --locked --extra runtime --extra analysis --extra training --no-dev --no-install-project
 COPY README.md /app/
-COPY cs182_project /app/cs182_project
+COPY common /app/common
+COPY attack /app/attack
+COPY defense /app/defense
+COPY evaluation /app/evaluation
+COPY provisioning /app/provisioning
 RUN uv sync --locked --extra runtime --extra analysis --extra training --no-dev --no-editable
 COPY infra/scripts/*.py /app/
 ENTRYPOINT ["python", "/app/infer.py"]

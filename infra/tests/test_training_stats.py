@@ -7,7 +7,7 @@ import threading
 import unittest
 from unittest.mock import MagicMock
 
-from cs182_project.training_stats import TrainingStats, write_json
+from defense.training_stats import TrainingStats, write_json
 
 
 class StatisticsTest(unittest.TestCase):
@@ -54,7 +54,7 @@ class StatisticsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             stats = self.make_stats(directory, s3)
             stats.record(0, {"loss": 1})
-            with self.assertLogs("cs182_project.training_stats", level="WARNING"):
+            with self.assertLogs("defense.training_stats", level="WARNING"):
                 self.assertEqual(len(stats.flush()), 1)
             fail = False
             recovered = TrainingStats(s3, directory)
@@ -80,7 +80,7 @@ class StatisticsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             stats = self.make_stats(directory)
             stats.s3.put_object.side_effect = PermissionError("AccessDenied")
-            with self.assertLogs("cs182_project.training_stats", level="WARNING"):
+            with self.assertLogs("defense.training_stats", level="WARNING"):
                 self.assertIn(str(Path(directory) / "run.json"), stats.flush())
 
     def test_nonfinite_records_are_rejected_without_poisoning_journal(self):

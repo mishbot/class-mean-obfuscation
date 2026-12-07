@@ -14,10 +14,10 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-from cs182_project import inference
-from cs182_project import activations
-from cs182_project import model_artifacts as artifacts
-from cs182_project import seeding as seed_model
+from common import inference
+from common import activations
+from common import model_artifacts as artifacts
+from provisioning import seeding as seed_model
 
 # Load the CLI only for interface tests; core tests import the installed package.
 spec = importlib.util.spec_from_file_location("infer_cli", SCRIPTS / "infer.py")
@@ -156,8 +156,13 @@ class NoOptionalDependencies(importlib.abc.MetaPathFinder):
             raise ImportError("optional dependency imported: " + fullname)
 
 sys.meta_path.insert(0, NoOptionalDependencies())
-from cs182_project import activations, dataset_artifacts, inference, model_artifacts, seeding
-from cs182_project import activation_runs, activation_analysis, activation_report
+import importlib
+import pkgutil
+# Every installed library module must import without optional dependencies.
+for name in ("common", "attack", "defense", "evaluation", "provisioning"):
+    package = importlib.import_module(name)
+    for module in pkgutil.walk_packages(package.__path__, name + "."):
+        importlib.import_module(module.name)
 if len(sys.argv) > 1:
     script = sys.argv[1]
     sys.argv = sys.argv[1:]

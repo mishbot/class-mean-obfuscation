@@ -13,7 +13,8 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject, PathInput
+from common._types import JsonObject, PathInput
+
 from .activation_analysis import (
     ActivationAnalyses,
     ActivationAnalysis,
@@ -359,8 +360,9 @@ def analysis_stages(
 
 def download_analysis_plot_artifacts(s3: S3Client, report_uri: str) -> tuple[JsonObject, bytes]:
     """Download and verify the numerical artifacts belonging to a published report URI."""
+    from common.model_artifacts import parse_s3_uri
+
     from .analysis_directions import _artifacts, _verified_artifact, json_object, read_object
-    from .model_artifacts import parse_s3_uri
 
     bucket, key = parse_s3_uri(report_uri)
     prefix = key.rsplit("/", 1)[0] if key.endswith("/report.html") else key.rstrip("/")

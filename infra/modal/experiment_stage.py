@@ -137,7 +137,7 @@ def main(checkpoint: str, stage: str):
             candidate = f"s3://{options['bucket']}/{options['prefix']}"
             manifest = candidate + "/artifact-manifest.json"
         else:
-            from cs182_project.dataset_partition import partition_uri
+            from common.dataset_partition import partition_uri
 
             source = request["options"]["dataset_s3_uri"]
             dataset, _ = document(s3, source + "/artifact-manifest.json")

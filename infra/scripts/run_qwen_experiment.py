@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from infra.modal._experiment import STAGES, atomic_save
-from cs182_project.model_artifacts import parse_s3_uri
-from cs182_project.report_paths import is_report_path, label_report_path, model_role
+from common.model_artifacts import parse_s3_uri
+from common.report_paths import is_report_path, label_report_path, model_role
 ENVIRONMENT_KEYS = ("CS182_MODAL_IMAGE", "MODEL_URI", "DATASET_URI", "OUTPUT_URI", "ANALYSIS_URI", "TRAINING_STATS_URI")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 CONFIGURATION_KEYS = ("dataset", "sample_size", "seed", "batch_size", "max_input_tokens", "folds",
@@ -270,7 +270,7 @@ def main():
             raise ValueError("AWS account differs from the saved experiment")
         results["account_id"] = account
         prefix = f"{args.project}-{account}-{args.region}"
-        from cs182_project.model_artifacts import MODEL_NAME, MODEL_REVISION
+        from common.model_artifacts import MODEL_NAME, MODEL_REVISION
 
         environment = results.setdefault("environment", {})
         environment.setdefault("OUTPUT_URI", f"s3://{prefix}-activations/runs")

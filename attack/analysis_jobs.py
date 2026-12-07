@@ -12,10 +12,11 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject, PathInput
+from common._types import JsonObject, PathInput
+from common.model_artifacts import parse_s3_uri, sha256
+from common.report_paths import analysis_model_role, is_report_path, label_report_path
+
 from .activation_runs import activation_root, latest_activation_run, load_activation_run
-from .model_artifacts import parse_s3_uri, sha256
-from .report_paths import analysis_model_role, is_report_path, label_report_path
 
 if TYPE_CHECKING:
     from boto3.session import Session

@@ -6,8 +6,8 @@ import re
 
 import modal
 
-from cs182_project.model_artifacts import parse_s3_uri
-from cs182_project.training import DRY_RUN, training_config
+from common.model_artifacts import parse_s3_uri
+from defense.training import DRY_RUN, training_config
 from infra.modal._runner import run_task
 
 app = modal.App("cs182-modal-training-cli")
