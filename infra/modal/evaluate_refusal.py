@@ -27,6 +27,7 @@ def main(
     gpu: str = "T4",
     timeout: int = 3600,
     preflight_only: bool = False,
+    legacy_training_pools: str = "",
 ) -> None:
     import boto3
 
@@ -50,6 +51,7 @@ def main(
             {"original": original_model, "defended": defended_model},
             {"harmbench": harmbench, "jailbreakbench": jailbreakbench},
             cache,
+            legacy_training_pools=legacy_training_pools or None,
         )
     if preflight_only:
         print(json.dumps(provenance, indent=2))
@@ -59,7 +61,7 @@ def main(
 
     labels = run_task(
         "evaluate_refusal",
-        {"models": provenance["models"], "selected": selected},
+        {"models": provenance["models"], "selected": selected, "device": "cuda"},
         gpu=gpu,
         timeout=timeout,
         reference=reference,

@@ -121,13 +121,45 @@ class RefusalEvaluationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "defended checkpoint lacks"):
                 evaluation.prepare_evaluation(s3, model_uris, benchmark_uris, root / "cache")
 
+            legacy = root / "legacy-pools"
+            legacy.mkdir()
+            model_manifest["artifact_kind"] = "modal_volume_import"
+            model_manifest["source"] = {"volume": "cs182-runs", "path": "/v1/merged"}
+            s3.objects[("models", f"defended/{MANIFEST}")] = json.dumps(model_manifest).encode()
+            with self.assertRaisesRegex(ValueError, "--legacy-training-pools"):
+                evaluation.prepare_evaluation(s3, model_uris, benchmark_uris, root / "cache")
+            (legacy / "harmful_train.json").write_text(json.dumps([{"instruction": blocked}]))
+            with self.assertRaisesRegex(ValueError, "Missing legacy training pool.*harmless_train"):
+                evaluation.prepare_evaluation(
+                    s3, model_uris, benchmark_uris, root / "cache", legacy_training_pools=legacy,
+                )
+            harmless_pool = legacy / "harmless_train.json"
+            harmless_pool.write_text(json.dumps([" JBB\t1 "]))
+            selected_legacy, legacy_provenance = evaluation.prepare_evaluation(
+                s3, model_uris, benchmark_uris, root / "cache", legacy_training_pools=legacy,
+            )
+            self.assertEqual(len(selected_legacy["harmbench"]), 158)
+            self.assertEqual(len(selected_legacy["jailbreakbench"]), 98)
+            self.assertNotIn("1", {row["prompt_id"] for row in selected_legacy["jailbreakbench"]})
+            legacy_training = legacy_provenance["models"]["defended"]["training"]
+            self.assertEqual(legacy_training["kind"], "supplied_legacy_training_pools")
+            self.assertEqual(legacy_training["checkpoint_source"], model_manifest["source"])
+            self.assertEqual(legacy_training["files"]["harmless_train.json"], {
+                "sha256": hashlib.sha256(harmless_pool.read_bytes()).hexdigest(), "row_count": 1,
+            })
+
             model_manifest["artifact_kind"] = "trained_model"
+            del model_manifest["source"]
             model_manifest["training"] = {
                 "dataset_s3_uri": training, "dataset_manifest_sha256": dataset_digest,
                 "partition_s3_uri": partition, "partition_sha256": partition_digest,
             }
             defended_bytes = json.dumps(model_manifest).encode()
             s3.objects[("models", f"defended/{MANIFEST}")] = defended_bytes
+            with self.assertRaisesRegex(ValueError, "without embedded training provenance"):
+                evaluation.prepare_evaluation(
+                    s3, model_uris, benchmark_uris, root / "cache", legacy_training_pools=legacy,
+                )
             selected, provenance = evaluation.prepare_evaluation(
                 s3, model_uris, benchmark_uris, root / "cache",
             )

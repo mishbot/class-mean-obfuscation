@@ -171,8 +171,8 @@ uv run --locked --extra seed python infra/scripts/seed_refusal_datasets.py \
 
 Set `HARMBENCH_URI` and `JAILBREAKBENCH_URI` to the returned values. Set
 `ORIGINAL_MODEL_URI` and `DEFENDED_MODEL_URI` to the model snapshots for the
-comparison. The defended snapshot must carry the dataset and partition pins
-written by the S3-backed training path.
+comparison. For an S3-trained checkpoint, the evaluator reads the dataset and
+partition pins from the model manifest.
 
 ```bash
 uv run --locked --extra modal --extra analysis modal run -m infra.modal.evaluate_refusal \
@@ -181,10 +181,28 @@ uv run --locked --extra modal --extra analysis modal run -m infra.modal.evaluate
   --preflight-only
 ```
 
-Preflight prints the snapshot pins and exclusion counts. It compares benchmark
-prompts with the checkpoints' recorded project training partitions after
-case-folding and collapsing whitespace. HarmBench retains any prompt shared
-with JailbreakBench. This check covers recorded project training data.
+Preflight prints the snapshot pins and exclusion counts. It removes benchmark
+prompts that occur anywhere in the training pools after case-folding and
+collapsing whitespace. HarmBench retains any eligible prompt shared with
+JailbreakBench. Evaluation uses every remaining prompt in each benchmark.
+
+For the report-era defended checkpoint imported from Modal, supply the two saved
+training split files from the original run. The report checkpoint was imported
+from the `cs182-runs` volume in the `mishbot` workspace. With access to that
+workspace, download its splits into a local directory:
+
+```bash
+LEGACY_POOLS=$(mktemp -d)
+uv run --locked --extra modal modal volume get --profile mishbot --env main \
+  cs182-runs /data/harmful_train.json "$LEGACY_POOLS/harmful_train.json"
+uv run --locked --extra modal modal volume get --profile mishbot --env main \
+  cs182-runs /data/harmless_train.json "$LEGACY_POOLS/harmless_train.json"
+```
+
+Add `--legacy-training-pools "$LEGACY_POOLS"` to the evaluation command. It
+records the supplied files' hashes and row counts and the checkpoint's import
+metadata. Disjointness for that checkpoint depends on the supplied files being
+the pools the original run used.
 
 For generation, select a prepared Modal runtime via `CS182_MODAL_IMAGE` and
 replace `--preflight-only` with `--output PATH`, where `PATH` is a new report

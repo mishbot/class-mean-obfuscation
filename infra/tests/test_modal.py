@@ -28,6 +28,7 @@ spec.loader.exec_module(cache_module)
 MODAL_AVAILABLE = importlib.util.find_spec("modal") is not None
 if MODAL_AVAILABLE:
     from infra.modal import _runner as runner, collect_activations, infer, analyze_activations, seed_model
+    from infra.modal import evaluate_refusal
 
 
 @unittest.skipUnless(MODAL_AVAILABLE, "Install the modal extra")
@@ -365,6 +366,42 @@ class ModalAdapterTest(unittest.TestCase):
             output_s3_uri="s3://results/runs", sample_size=5, split="test", partition_s3_uri=None, seed=7,
             batch_size=2, max_input_tokens=512, device="cuda",
         )))
+
+    def test_refusal_entrypoint_requests_gpu_and_passes_device_to_scorer(self):
+        app, worker, image = MagicMock(), MagicMock(), MagicMock()
+        app.function.return_value.return_value = worker
+        app.run.return_value = nullcontext()
+        worker.remote.side_effect = runner.execute_task
+        models = {
+            "original": {"uri": "s3://models/original"},
+            "defended": {"uri": "s3://models/defended"},
+        }
+        selected = {"harmbench": [], "jailbreakbench": []}
+        provenance = {"models": models, "benchmarks": {}}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("boto3.Session", return_value=self.session()), \
+                patch("boto3.client") as client, \
+                patch.object(runner, "runtime_image", return_value=image), \
+                patch.object(runner.modal, "App", return_value=app), \
+                patch.object(runner.modal.Volume, "from_name"), \
+                patch.object(runner.modal, "enable_output", return_value=nullcontext()), \
+                patch("infra.modal._cache.SnapshotCache"), \
+                patch.object(evaluate_refusal, "find_spec", return_value=object()), \
+                patch.object(evaluate_refusal, "prepare_evaluation", return_value=(selected, provenance)), \
+                patch.object(evaluate_refusal, "write_report") as report, \
+                patch("cs182_project.refusal_evaluation.score_checkpoints", return_value={}) as score:
+            output = Path(directory) / "report"
+            evaluate_refusal.main(
+                "s3://models/original", "s3://models/defended",
+                "s3://datasets/harmbench", "s3://datasets/jailbreakbench",
+                output=str(output), runtime_image=self.image, gpu="L4",
+            )
+        self.assertEqual(app.function.call_args.kwargs["gpu"], "L4")
+        self.assertEqual(score.call_args.args, (client.return_value,))
+        self.assertEqual(score.call_args.kwargs["device"], "cuda")
+        self.assertEqual(score.call_args.kwargs["models"], models)
+        self.assertEqual(score.call_args.kwargs["selected"], selected)
+        report.assert_called_once_with(output, provenance, {})
 
     def test_invalid_inputs_do_not_start_remote_work_and_remote_errors_propagate(self):
         with patch.object(infer, "run_task") as run:

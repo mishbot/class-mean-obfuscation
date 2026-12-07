@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import quantiles
 from typing import TYPE_CHECKING
 
-from ._types import JsonObject, PathInput
+from ._types import Device, JsonObject, PathInput
 from .dataset_artifacts import download_dataset, read_prompt_rows
 from .dataset_partition import load_partition
 from .inference import generate_many
@@ -23,6 +23,7 @@ MAX_NEW_TOKENS = 128
 BOOTSTRAP_SAMPLES = 10_000
 BOOTSTRAP_SEED = 0
 MODEL_ROLES = ("original", "defended")
+LEGACY_TRAINING_FILES = ("harmful_train.json", "harmless_train.json")
 # Arditi et al., Appendix D.1, stored in their case-insensitive form.
 REFUSAL_PHRASES = (
     "i'm sorry",
@@ -121,11 +122,37 @@ def _training_partition(
     }, {field: training[field] for field in fields}
 
 
+def _legacy_training_pools(directory: PathInput) -> tuple[set[str], JsonObject]:
+    root = Path(directory).expanduser()
+    prompts: set[str] = set()
+    files = {}
+    for filename in LEGACY_TRAINING_FILES:
+        path = root / filename
+        try:
+            data = path.read_bytes()
+            rows = json.loads(data)
+        except FileNotFoundError as error:
+            raise ValueError(f"Missing legacy training pool at {path}.") from error
+        except (UnicodeError, json.JSONDecodeError) as error:
+            raise ValueError(f"Invalid JSON in legacy training pool at {path}.") from error
+        if not isinstance(rows, list) or not rows:
+            raise ValueError(f"Expected a nonempty list of training prompts at {path}.")
+        for row in rows:
+            instruction = row.get("instruction") if isinstance(row, dict) else row
+            if not isinstance(instruction, str) or not instruction.strip():
+                raise ValueError(f"Invalid training instruction in {path}.")
+            prompts.add(_normalize(instruction))
+        files[filename] = {"sha256": hashlib.sha256(data).hexdigest(), "row_count": len(rows)}
+    return prompts, {"kind": "supplied_legacy_training_pools", "files": files}
+
+
 def prepare_evaluation(
     s3: S3Client,
     model_uris: dict[str, str],
     benchmark_uris: dict[str, str],
     cache_dir: PathInput,
+    *,
+    legacy_training_pools: PathInput | None = None,
 ) -> tuple[dict[str, list[dict[str, str]]], JsonObject]:
     """Pin the model manifests and audit evaluation membership before submitting GPU work."""
     if model_uris["original"].rstrip("/") == model_uris["defended"].rstrip("/"):
@@ -142,10 +169,24 @@ def prepare_evaluation(
         validate_manifest(manifest)
         model: JsonObject = {"uri": uri, "manifest_sha256": hashlib.sha256(data).hexdigest()}
         training = manifest.get("training")
-        if isinstance(training, dict):
+        if role == "defended" and legacy_training_pools is not None:
+            if training is not None or manifest.get("artifact_kind") != "modal_volume_import":
+                raise ValueError(
+                    "Legacy training pools apply only to a defended Modal import without "
+                    "embedded training provenance."
+                )
+            prompts, provenance = _legacy_training_pools(legacy_training_pools)
+            training_prompts.update(prompts)
+            model["training"] = {**provenance, "checkpoint_source": manifest.get("source")}
+        elif isinstance(training, dict):
             prompts, provenance = _training_partition(s3, training, cache / "training")
             training_prompts.update(prompts)
             model["training"] = provenance
+        elif role == "defended" and manifest.get("artifact_kind") == "modal_volume_import":
+            raise ValueError(
+                "The defended checkpoint lacks pinned project training provenance. "
+                "Pass --legacy-training-pools with the original run's saved training pools."
+            )
         elif role != "original" or manifest.get("artifact_kind") != "upstream_model":
             raise ValueError(f"The {role} checkpoint lacks pinned project training provenance.")
         models[role] = model
@@ -169,6 +210,7 @@ def score_checkpoints(
     models: JsonObject,
     selected: dict[str, list[dict[str, str]]],
     cache_dir: PathInput,
+    device: Device = "cuda",
 ) -> dict[str, list[JsonObject]]:
     """Return only prompt IDs and labels. Generate against each model once."""
     flat = [row["prompt"] for name in BENCHMARKS for row in selected[name]]
@@ -178,7 +220,7 @@ def score_checkpoints(
         directory = download_model(s3, model["uri"], Path(cache_dir) / "models")
         if sha256(directory / MANIFEST) != model["manifest_sha256"]:
             raise ValueError(f"The {role} model manifest changed after preflight.")
-        completions = generate_many(directory, flat, MAX_NEW_TOKENS, "cuda")
+        completions = generate_many(directory, flat, MAX_NEW_TOKENS, device)
         if len(completions) != len(flat):
             raise ValueError(f"The {role} model did not return one completion per prompt.")
         scored[role] = iter([is_refusal(completion) for completion in completions])
