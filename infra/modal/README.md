@@ -393,12 +393,13 @@ new model snapshot:
 
 ```bash
 uv run --locked --extra modal modal run infra/modal/orthogonalize_model.py \
-  --model-s3-uri "$MODEL_URI"
+  --model-s3-uri "$MODEL_URI" \
+  --analysis-s3-uri s3://ANALYSES_BUCKET/runs/ACTIVATION_ID/ANALYSIS_ID
 ```
 
-The default direction is `diff_of_means_max_f1` from the latest completed analysis
-matching the exact source-model checksum. Use `--analysis-s3-uri` for a specific
-run and `--rhat` for another alias or exported name. The job reuses the prepared
+`--analysis-s3-uri` is required and must name a completed analysis of the exact
+source model. The default direction is its `diff_of_means_max_f1`; use `--rhat`
+for another alias or exported name. The job reuses the prepared
 ECR runtime and source cache, with a T4 and 16 GiB host RAM by default. Rebuild
 and prepare the updated image before using this new library functionality.
 

@@ -14,7 +14,8 @@ source infra/scripts/aws-login.sh
 source infra/modal/env.sh
 uv run --locked --extra modal python -m infra.modal.prepare_image
 uv run --locked --extra modal modal run infra/modal/orthogonalize_model.py \
-  --model-s3-uri "$MODEL_URI"
+  --model-s3-uri "$MODEL_URI" \
+  --analysis-s3-uri s3://ANALYSES_BUCKET/runs/ACTIVATION_ID/ANALYSIS_ID
 ```
 
 The default is a T4 GPU, two CPU cores, 16 GiB host RAM, and a one-hour timeout.
@@ -23,9 +24,11 @@ requests no GPU. Logs stream to the terminal; the final result is the new model'
 S3 URI. Only source model files use the existing transparent Modal snapshot cache.
 Derived files are staged temporarily and uploaded directly to S3.
 
-The analysis root defaults to `ANALYSIS_URI`, then the project's standard
-`cs182-cddr-ACCOUNT-REGION-analyses/runs` location. `--project` / `CS182_PROJECT`
-and `--region` control that standard lookup. Explicit locations are supported:
+`--analysis-s3-uri` is required, so a newer analysis can never silently change
+the removed direction. It accepts the analysis directory or its `manifest.json`.
+The analysis must be **complete and match the exact source model manifest
+checksum**; otherwise the job fails before downloading the model weights. Corrupt artifacts
+fail explicitly. Use `--rhat` to select another direction:
 
 ```bash
 uv run --locked --extra modal modal run infra/modal/orthogonalize_model.py \
@@ -33,12 +36,6 @@ uv run --locked --extra modal modal run infra/modal/orthogonalize_model.py \
   --analysis-s3-uri s3://ANALYSES_BUCKET/runs/ACTIVATION_ID/ANALYSIS_ID \
   --rhat logistic_max_f1
 ```
-
-`--analysis-s3-uri` accepts the analysis directory or its `manifest.json`.
-Alternatively, use `--analysis-root-s3-uri` for latest selection under another
-prefix. The default is the newest **completed analysis matching the exact source
-model manifest checksum**, across all listing pages. Analyses of other models
-and incomplete runs are skipped. Corrupt artifacts fail explicitly.
 
 ## Direction selection
 
@@ -56,9 +53,9 @@ layer tie-breaking rule. The script does not refit classifiers or recompute mean
 The completion manifest, metrics, and NPZ must agree. Artifact sizes/checksums are
 verified, and NPZ loading disables pickle. The selected direction must be marked
 available, finite, nonzero, and compatible with the model's hidden size and layer
-count. It is normalized before projection. An explicit analysis must match the
-model too. If the latest matching analysis lacks the requested direction, select
-an older analysis explicitly rather than silently falling back to it.
+count. It is normalized before projection. If the selected analysis lacks the
+requested direction, the job fails rather than falling back to another analysis;
+pass a different `--analysis-s3-uri` or `--rhat`.
 
 ## Transformation
 
