@@ -82,7 +82,8 @@ and `ROLEqwen_orthogonalized_report.html` from the same folder in a browser.
 The post-attack plots at the pre-attack layer have `_orthogonalized_fixed_layer_`
 in their filenames. Their axes are fitted to the post-attack activations.
 Here `ROLE` is `original` for the base Qwen snapshot and `defended` for its
-suffixed variant. Each experiment's orthogonalized snapshot uses the same role.
+suffixed variant or a training snapshot under `models/trained/`. Each
+experiment's orthogonalized snapshot uses the same role.
 The script prints both local paths before rendering the PNGs. The `analysis`
 extra includes Kaleido for Plotly PNG export, which requires Chrome or Chromium.
 Both analysis stages must be complete in the experiment JSON.
@@ -96,7 +97,8 @@ uv run --locked --extra analysis python infra/scripts/compare_activation_experim
 ```
 
 The first checkpoint must use the original `Qwen-1_8B-Chat` snapshot. The
-second must use a suffixed model name such as `Qwen-1_8B-Chat-merged-EXAMPLE`.
+second must use a suffixed model name such as `Qwen-1_8B-Chat-merged-EXAMPLE`
+or a training snapshot under `models/trained/`.
 For each prompt group, the script writes two six-panel scatterplots and a
 table of cross-validated midpoint precision, recall, and F1 at the displayed
 layers. The separate refusal table and histogram compare next-token refusal

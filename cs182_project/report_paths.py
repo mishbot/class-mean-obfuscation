@@ -23,8 +23,12 @@ def model_role(uri: str, *, allow_legacy: bool = False) -> ModelRole:
         prefix = MODEL_NAME + "-"
         if name.startswith(prefix) and len(name) > len(prefix):
             return "defended"
+        # Defense training publishes to models/trained/<run_id> by default.
+        if name == "trained" and remainder.partition("/")[2]:
+            return "defended"
     raise ValueError(
-        f"Cannot classify {uri}. Expected models/{MODEL_NAME} or models/{MODEL_NAME}-<suffix>."
+        f"Cannot classify {uri}. Expected models/{MODEL_NAME}, models/{MODEL_NAME}-<suffix> "
+        "or models/trained/<run_id>."
     )
 
 
