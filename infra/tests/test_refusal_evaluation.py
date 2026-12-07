@@ -2,19 +2,31 @@
 
 import csv
 import hashlib
+import importlib.util
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from common.evaluate import REFUSAL_PHRASES
 from cs182_project import refusal_datasets as datasets
 from cs182_project import refusal_evaluation as evaluation
 from cs182_project import refusal_report as report
 from cs182_project.model_artifacts import MANIFEST
 from test_activations import MemoryS3
 from test_processed_datasets import source_fixtures
+
+
+def _legacy_refusal_phrases():
+    # Load the v1 pipeline's phrase list by path: its `common` package would shadow the current one.
+    path = Path(__file__).resolve().parents[2] / "legacy" / "v1" / "common" / "evaluate.py"
+    spec = importlib.util.spec_from_file_location("legacy_v1_evaluate", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.REFUSAL_PHRASES
+
+
+REFUSAL_PHRASES = _legacy_refusal_phrases()
 
 
 def _rows(*prompts):

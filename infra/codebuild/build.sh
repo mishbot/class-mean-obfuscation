@@ -60,7 +60,7 @@ docker run --rm --network none --entrypoint python "$image" \
 docker run --rm --network none --entrypoint python \
   -e PYTHONPATH=/test-source \
   -v "$PWD/infra:/test-source/infra:ro" \
-  -v "$PWD/common:/test-source/common:ro" "$image" \
+  -v "$PWD/legacy:/test-source/legacy:ro" "$image" \
   -m unittest discover -s /test-source/infra/tests -v
 # Validate the shared CPU analysis / GPU inference environment.
 docker run --rm --network none --entrypoint uv "$image" \

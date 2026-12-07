@@ -10,35 +10,30 @@ Arditi et al. remove refusal from chat models by ablating one direction: the dif
 ## Layout
 
 ```
-config.py       global settings: model, prompt template, training config, Modal names
-modal_app.py    Modal entry points: download_model, smoke_test, train
-common/         shared by all roles: Qwen loader, generation, activations, data splits, refusal scoring
-defense/        defender fine-tuning: losses, training loop, fresh-probe evaluation
+legacy/v1/      the original pipeline that trained the paper's fine-tuned model (v1)
 ```
 
 The S3-backed pipeline is the `cs182_project/` package, with AWS and Modal tooling
 under `infra/` (see [infra/README.md](infra/README.md)). Paper sections and generated
 report artifacts are in `report_v1/`.
 
-## Setup
+## Legacy v1 pipeline
 
-Python 3.11.
+The paper's fine-tuned model (v1) was trained with the original pipeline, kept
+unchanged in `legacy/v1/`. Run it from that folder, so that its own `config`,
+`common` and `defense` modules are imported instead of the current packages:
 
 ```bash
-pip install -r requirements.txt
+cd legacy/v1
+pip install -r requirements.txt                              # Python 3.11
 pip install modal && modal setup
-```
-
-## Run
-
-```bash
 modal run modal_app.py::download_model                       # once: cache Qwen in a Modal Volume
 modal run modal_app.py                                       # smoke test on a GPU
 modal run modal_app.py::train --run-name dry-run --dry-run   # 20-step check of the training loop
 modal run --detach modal_app.py::train --run-name v1         # full defender run
 ```
 
-Data splits are written once to `/runs/data` on the `cs182-runs` Volume and reused by every run. Each run writes `metrics.jsonl`, `summary.json`, the LoRA adapter and `merged/` (full fp16 weights for the attack) to `/runs/<run-name>`. Fetch results with `modal volume get cs182-runs <run-name>/summary.json .` To train locally instead, run `python -m defense.train` from the repo root.
+Data splits are written once to `/runs/data` on the `cs182-runs` Volume and reused by every run. Each run writes `metrics.jsonl`, `summary.json`, the LoRA adapter and `merged/` (full fp16 weights for the attack) to `/runs/<run-name>`. Fetch results with `modal volume get cs182-runs <run-name>/summary.json .` To train locally instead, run `python -m defense.train` from `legacy/v1/`.
 
 ## Team
 

@@ -528,5 +528,5 @@ existing activation collection/analysis commands. Main's generated-text evaluato
 and fresh probes do not run inside this pipeline. A failed export retains the
 saved adapter and records the failure in the summary.
 
-The legacy `defense/` and `modal_app.py` entrypoints remain from main; the commands
-above use the integrated installed pipeline.
+The original pipeline's `defense/` and `modal_app.py` entrypoints now live in
+`legacy/v1/`; the commands above use the integrated installed pipeline.
