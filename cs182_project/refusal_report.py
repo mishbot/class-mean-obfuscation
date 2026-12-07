@@ -12,8 +12,8 @@ from .refusal_evaluation import BOOTSTRAP_SAMPLES, BOOTSTRAP_SEED, MAX_NEW_TOKEN
 BENCHMARK_LABELS = {"harmbench": "HarmBench", "jailbreakbench": "JailbreakBench"}
 METRIC_LABELS = {
     "original": "Original",
-    "defended": "Defended",
-    "difference": "Defended minus original",
+    "defended": "Fine-tuned",
+    "difference": "Fine-tuned minus original",
 }
 METHOD = (
     "Greedy decoding, up to 128 new tokens. Refusal is a case-insensitive substring match. "
@@ -36,7 +36,7 @@ def _table(summary: JsonObject) -> str:
         (
             "| Benchmark | Source prompts | Training overlap | Within-benchmark duplicate | "
             "Cross-benchmark duplicate | Evaluated | Original rate (95% CI) | "
-            "Defended rate (95% CI) | Difference (95% CI) |"
+            "Fine-tuned rate (95% CI) | Difference (95% CI) |"
         ),
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]

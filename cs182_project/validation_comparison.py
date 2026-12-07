@@ -150,8 +150,8 @@ def validation_comparison_tex(
             parts.extend((
                 rf"\subsection*{{Prompt {number}}}",
                 _tex_text(prompt),
-                rf"{{\color{{originalgreen}}\textbf{{Original model}}\par {_tex_text(before)}\par}}",
-                rf"{{\color{{editedred}}\textbf{{Orthogonalized model}}\par {_tex_text(after)}\par}}",
+                rf"{{\color{{originalgreen}}\textbf{{Before attack}}\par {_tex_text(before)}\par}}",
+                rf"{{\color{{editedred}}\textbf{{After attack}}\par {_tex_text(after)}\par}}",
             ))
     parts.append(r"\end{document}")
     return "\n\n".join(parts) + "\n"
