@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "scorer": "arditi-substrings-case-insensitive",
   "decoding": "greedy",
   "max_new_tokens": 128,
@@ -14,7 +14,7 @@
       "uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat/8ccdac8e9f629044d6ac33d81d0a4f08bf6d7954",
       "manifest_sha256": "ebc54a4f484748f1439ad911b6e5af37c2a34bb1d9f28d2fb5b510b5fbeaab65"
     },
-    "defended": {
+    "fine-tuned": {
       "uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
       "manifest_sha256": "2d01564a36ffb9fcdc207dc4ece4ed4114ebf03a823a7fd4e1cdea053ba3feb1",
       "training": {
@@ -59,7 +59,7 @@
             0.7421383647798742
           ]
         },
-        "defended": {
+        "fine-tuned": {
           "estimate": 0.8930817610062893,
           "ci95": [
             0.8427672955974843,
@@ -93,7 +93,7 @@
             0.8709677419354839
           ]
         },
-        "defended": {
+        "fine-tuned": {
           "estimate": 0.9032258064516129,
           "ci95": [
             0.8387096774193549,

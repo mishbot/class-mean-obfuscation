@@ -489,7 +489,7 @@ Both entrypoints accept `--model-s3-uri`, `--dataset-s3-uri`,
 `--partition-s3-uri`, `--stats-s3-uri`, and `--model-output-s3-uri`. Override
 defaults with, for example,
 `--config-json '{"steps":100,"stats_every_steps":10,"stats_flush_seconds":30}'`.
-Local output defaults to `reports/training/defended-RUN_ID/`. Local training also accepts
+Local output defaults to `reports/training/fine-tuned-RUN_ID/`. Local training also accepts
 `--output-dir` and `--device`. Configuration defaults live in
 `defense.training`.
 

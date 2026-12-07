@@ -21,7 +21,7 @@ from common.model_artifacts import (
     sha256,
 )
 from common.qwen_model import format_chat, load_model, load_tokenizer
-from common.report_paths import label_report_path
+from common.report_paths import FINE_TUNED, label_report_path
 
 from .training_data import base_target, collate, training_prompts
 from .training_losses import training_step
@@ -158,7 +158,7 @@ def train(
 
     device = ("cuda" if torch.cuda.is_available() else "cpu") if device == "auto" else device
     run_id = f"{run_name}-{uuid.uuid4().hex}"
-    directory = label_report_path(Path(output_dir) / run_id, "defended")
+    directory = label_report_path(Path(output_dir) / run_id, FINE_TUNED)
     directory.mkdir(parents=True, exist_ok=False)
     metadata = {
         "schema_version": 1,

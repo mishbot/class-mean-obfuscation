@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING
 
 from common._types import JsonObject
 from common.model_artifacts import parse_s3_uri
-from common.report_paths import model_role
+from common.report_paths import MODEL_LABELS, MODEL_ROLES, ModelRole, model_role
 
 if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
     from plotly.graph_objects import Figure
 
-MODEL_NAMES = ("Original Model", "Fine-Tuned Model")
+MODEL_NAMES = tuple(MODEL_LABELS[role] for role in MODEL_ROLES)
 MODEL_STATES = ("Before attack", "After attack")
 LAYER_STAGES = ("Before attack (selected)", "After attack (same)", "After attack (reselected)")
 FIGURE_NAMES = ("scatter_by_class", "scatter_by_refusal_metric", "refusal_histogram")
@@ -25,10 +25,9 @@ CLASSES = (
 )
 
 
-def validate_model_role(uri: str, *, defended: bool) -> None:
+def validate_model_role(uri: str, *, expected: ModelRole) -> None:
     """Verify the model name component, allowing a separate snapshot revision."""
-    label = MODEL_NAMES[int(defended)]
-    expected = "defended" if defended else "original"
+    label = MODEL_LABELS[expected]
     try:
         actual = model_role(uri)
     except ValueError as error:
@@ -219,15 +218,15 @@ def comparison_figures(panels: list[Panel]) -> dict[str, Figure]:
 def comparison_tex(groups: dict[str, list[Panel]]) -> str:
     """Compose a standalone report with two tables and three figures per group."""
     document = [
-        r"""\documentclass[11pt]{article}
-\usepackage[margin=0.85in]{geometry}
-\usepackage{graphicx,booktabs}
-\usepackage[hidelinks]{hyperref}
-\begin{document}
-\section*{Original Model and Fine-Tuned Model}
-The left column shows the Original Model and the right column shows the
-Fine-Tuned Model. The attack is weight orthogonalization, following
-the intervention described by \cite[Sec.~4.1]{arditi2024}.
+        rf"""\documentclass[11pt]{{article}}
+\usepackage[margin=0.85in]{{geometry}}
+\usepackage{{graphicx,booktabs}}
+\usepackage[hidelinks]{{hyperref}}
+\begin{{document}}
+\section*{{{MODEL_NAMES[0]} and {MODEL_NAMES[1]}}}
+The left column shows the {MODEL_NAMES[0]} and the right column shows the
+{MODEL_NAMES[1]}. The attack is weight orthogonalization, following
+the intervention described by \cite[Sec.~4.1]{{arditi2024}}.
 Each scatterplot compares the selected layer before the attack, the same layer
 after the attack, and the layer reselected after the attack. The refusal
 histograms show one panel per model before and after the attack.""",

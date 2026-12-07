@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from common.model_artifacts import MODEL_NAME
+
 INFRA = Path(__file__).resolve().parents[1]
 
 
@@ -338,6 +340,29 @@ class CheckpointTest(unittest.TestCase):
             state.atomic_save(path, saved)
             self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute([])), 0)
             self.assertEqual(json.loads(path.read_text())["original_model"], saved["original_model"])
+
+    def test_fine_tuned_checkpoint_can_resume_at_its_legacy_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            reports = Path(directory) / "reports"
+            model = f"s3://models/models/{MODEL_NAME}-merged"
+            self.assertEqual(
+                self.invoke(
+                    ["--results-file", str(reports / "experiment.json"), "--model-s3-uri", model],
+                    self.fake_execute([], "original_analysis"),
+                ),
+                1,
+            )
+            canonical = reports / "fine-tuned-experiment.json"
+            legacy = reports / "defended-experiment.json"
+            canonical.rename(legacy)
+            lock = legacy.with_suffix(".json.lock")
+            canonical.with_suffix(".json.lock").rename(lock)
+            lock_inode = lock.stat().st_ino
+            experiment_id = json.loads(legacy.read_text())["experiment_id"]
+            self.assertEqual(self.invoke(["--resume", str(legacy)], self.fake_execute([])), 0)
+            self.assertEqual(json.loads(legacy.read_text())["experiment_id"], experiment_id)
+            self.assertEqual(lock.stat().st_ino, lock_inode)
+            self.assertFalse(canonical.exists())
 
     def test_model_override_and_seeding_are_mutually_exclusive(self):
         execute = Mock()

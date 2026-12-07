@@ -170,13 +170,13 @@ uv run --locked --extra seed python infra/scripts/seed_refusal_datasets.py \
 ```
 
 Set `HARMBENCH_URI` and `JAILBREAKBENCH_URI` to the returned values. Set
-`ORIGINAL_MODEL_URI` and `DEFENDED_MODEL_URI` to the model snapshots for the
+`ORIGINAL_MODEL_URI` and `FINE_TUNED_MODEL_URI` to the model snapshots for the
 comparison. For an S3-trained checkpoint, the evaluator reads the dataset and
 partition pins from the model manifest.
 
 ```bash
 uv run --locked --extra modal --extra analysis modal run -m infra.modal.evaluate_refusal \
-  --original-model "$ORIGINAL_MODEL_URI" --defended-model "$DEFENDED_MODEL_URI" \
+  --original-model "$ORIGINAL_MODEL_URI" --fine-tuned-model "$FINE_TUNED_MODEL_URI" \
   --harmbench "$HARMBENCH_URI" --jailbreakbench "$JAILBREAKBENCH_URI" \
   --preflight-only
 ```
@@ -186,7 +186,7 @@ prompts that occur anywhere in the training pools after case-folding and
 collapsing whitespace. HarmBench retains any eligible prompt shared with
 JailbreakBench. Evaluation uses every remaining prompt in each benchmark.
 
-For the report-era defended checkpoint imported from Modal, supply the two saved
+For the report-era fine-tuned checkpoint imported from Modal, supply the two saved
 training split files from the original run. The report checkpoint was imported
 from the `cs182-runs` volume in the `mishbot` workspace. With access to that
 workspace, download its splits into a local directory:

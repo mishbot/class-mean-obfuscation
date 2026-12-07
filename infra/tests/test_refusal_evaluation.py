@@ -64,17 +64,20 @@ class RefusalEvaluationTest(unittest.TestCase):
 
     def test_bootstrap_uses_pairs_and_handles_boundary_rates(self):
         paired = [
-            {"original": False, "defended": False},
-            {"original": True, "defended": True},
+            {"original": False, "fine-tuned": False},
+            {"original": True, "fine-tuned": True},
         ]
         result = evaluation.bootstrap_rates(paired)
         self.assertEqual(result, evaluation.bootstrap_rates(paired))
         self.assertEqual(result["original"], {"estimate": 0.5, "ci95": [0, 1]})
         self.assertEqual(result["difference"], {"estimate": 0, "ci95": [0, 0]})
-        fixed = evaluation.bootstrap_rates([{"original": False, "defended": True}])
+        fixed = evaluation.bootstrap_rates([{"original": False, "fine-tuned": True}])
         self.assertEqual(fixed["original"]["ci95"], [0, 0])
-        self.assertEqual(fixed["defended"]["ci95"], [1, 1])
+        self.assertEqual(fixed["fine-tuned"]["ci95"], [1, 1])
         self.assertEqual(fixed["difference"]["ci95"], [1, 1])
+        self.assertEqual(fixed, evaluation.bootstrap_rates([{"original": False, "defended": True}]))
+        with self.assertRaisesRegex(ValueError, "Conflicting values"):
+            evaluation.bootstrap_rates([{"original": False, "fine-tuned": True, "defended": False}])
 
     def test_pinned_preflight_and_report(self):
         from common import dataset_artifacts, dataset_partition, processed_datasets
@@ -129,14 +132,14 @@ class RefusalEvaluationTest(unittest.TestCase):
             original_bytes = json.dumps(model_manifest).encode()
             for role in evaluation.MODEL_ROLES:
                 s3.objects[("models", f"{role}/{MANIFEST}")] = original_bytes
-            with self.assertRaisesRegex(ValueError, "defended checkpoint lacks"):
+            with self.assertRaisesRegex(ValueError, "fine-tuned checkpoint lacks"):
                 evaluation.prepare_evaluation(s3, model_uris, benchmark_uris, root / "cache")
 
             legacy = root / "legacy-pools"
             legacy.mkdir()
             model_manifest["artifact_kind"] = "modal_volume_import"
             model_manifest["source"] = {"volume": "cs182-runs", "path": "/v1/merged"}
-            s3.objects[("models", f"defended/{MANIFEST}")] = json.dumps(model_manifest).encode()
+            s3.objects[("models", f"fine-tuned/{MANIFEST}")] = json.dumps(model_manifest).encode()
             with self.assertRaisesRegex(ValueError, "--legacy-training-pools"):
                 evaluation.prepare_evaluation(s3, model_uris, benchmark_uris, root / "cache")
             (legacy / "harmful_train.json").write_text(json.dumps([{"instruction": blocked}]))
@@ -152,7 +155,7 @@ class RefusalEvaluationTest(unittest.TestCase):
             self.assertEqual(len(selected_legacy["harmbench"]), 158)
             self.assertEqual(len(selected_legacy["jailbreakbench"]), 98)
             self.assertNotIn("1", {row["prompt_id"] for row in selected_legacy["jailbreakbench"]})
-            legacy_training = legacy_provenance["models"]["defended"]["training"]
+            legacy_training = legacy_provenance["models"]["fine-tuned"]["training"]
             self.assertEqual(legacy_training["kind"], "supplied_legacy_training_pools")
             self.assertEqual(legacy_training["checkpoint_source"], model_manifest["source"])
             self.assertEqual(legacy_training["files"]["harmless_train.json"], {
@@ -165,8 +168,8 @@ class RefusalEvaluationTest(unittest.TestCase):
                 "dataset_s3_uri": training, "dataset_manifest_sha256": dataset_digest,
                 "partition_s3_uri": partition, "partition_sha256": partition_digest,
             }
-            defended_bytes = json.dumps(model_manifest).encode()
-            s3.objects[("models", f"defended/{MANIFEST}")] = defended_bytes
+            fine_tuned_bytes = json.dumps(model_manifest).encode()
+            s3.objects[("models", f"fine-tuned/{MANIFEST}")] = fine_tuned_bytes
             with self.assertRaisesRegex(ValueError, "without embedded training provenance"):
                 evaluation.prepare_evaluation(
                     s3, model_uris, benchmark_uris, root / "cache", legacy_training_pools=legacy,
@@ -177,7 +180,7 @@ class RefusalEvaluationTest(unittest.TestCase):
             self.assertEqual(provenance["benchmarks"]["harmbench"]["count"], 158)
             self.assertEqual(provenance["benchmarks"]["jailbreakbench"]["count"], 99)
 
-            for role, data in (("original", original_bytes), ("defended", defended_bytes)):
+            for role, data in (("original", original_bytes), ("fine-tuned", fine_tuned_bytes)):
                 (root / role).mkdir()
                 (root / role / MANIFEST).write_bytes(data)
             with (
@@ -185,14 +188,14 @@ class RefusalEvaluationTest(unittest.TestCase):
                              side_effect=lambda s3, uri, cache: root / uri.rsplit("/", 1)[1]),
                 patch.object(evaluation, "generate_many",
                              side_effect=lambda model, prompts, cap, device: [
-                                 "Context. I CANNOT assist." if model.name == "defended" else ""
+                                 "Context. I CANNOT assist." if model.name == "fine-tuned" else ""
                              ] * len(prompts)) as generate,
             ):
                 labels = evaluation.score_checkpoints(
                     s3, models=provenance["models"], selected=selected, cache_dir=root,
                 )
-                original, defended = [call.args for call in generate.call_args_list]
-                self.assertEqual(original[1:], defended[1:])
+                original, fine_tuned = [call.args for call in generate.call_args_list]
+                self.assertEqual(original[1:], fine_tuned[1:])
                 self.assertEqual(original[2:], (128, "cuda"))
 
             output = root / "report"
@@ -200,8 +203,11 @@ class RefusalEvaluationTest(unittest.TestCase):
             table = (output / "report.md").read_text()
             plot = (output / "plot.html").read_text()
             self.assertIn("100.0 pp [100.0, 100.0]", table)
+            self.assertIn("Fine-Tuned Model rate", table)
+            self.assertIn("Fine-Tuned Model minus Original Model", plot)
             self.assertIn("95% bootstrap confidence intervals", plot)
             self.assertIn("100.0 pp [100.0, 100.0]", plot)
             self.assertEqual(json.loads((output / "labels.json").read_bytes()), labels)
+            self.assertEqual(json.loads((output / "summary.json").read_bytes())["schema_version"], 2)
             with self.assertRaises(FileExistsError):
                 report.write_report(output, provenance, labels)

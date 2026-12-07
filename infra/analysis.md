@@ -81,7 +81,7 @@ post-attack midpoint best-F1 layer to
 and `ROLEqwen_orthogonalized_report.html` from the same folder in a browser.
 The post-attack plots at the pre-attack layer have `_orthogonalized_fixed_layer_`
 in their filenames. Their axes are fitted to the post-attack activations.
-Here `ROLE` is `original` for the base Qwen snapshot and `defended` for its
+Here `ROLE` is `original` for the base Qwen snapshot and `fine-tuned` for its
 suffixed variant or a training snapshot under `models/trained/`. Each
 experiment's orthogonalized snapshot uses the same role.
 The script prints both local paths before rendering the PNGs. The `analysis`
@@ -93,7 +93,7 @@ To generate a side-by-side TeX report from two completed experiments, run:
 ```bash
 uv run --locked --extra analysis python infra/scripts/compare_activation_experiments.py \
   reports/activations/original-experiment-TIMESTAMP.json \
-  reports/activations/defended-experiment-TIMESTAMP.json
+  reports/activations/fine-tuned-experiment-TIMESTAMP.json
 ```
 
 The first checkpoint must use the original `Qwen-1_8B-Chat` snapshot. The
@@ -104,7 +104,7 @@ table of cross-validated midpoint precision, recall, and F1 at the displayed
 layers. The separate refusal table and histogram compare next-token refusal
 before and after the attack for each model. The script prints the path to
 `comparison.tex`. The TeX and accompanying PNGs are written together under
-`report_v1/images/compare-original-ORIGINAL_ID-defended-DEFENDED_ID/` unless you pass
+`report_v1/images/compare-original-ORIGINAL_ID-fine-tuned-FINE_TUNED_ID/` unless you pass
 `--output-dir`. Run `pdflatex comparison.tex` twice from that directory to
 resolve the citations.
 

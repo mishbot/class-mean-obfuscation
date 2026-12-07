@@ -377,7 +377,7 @@ class ModalAdapterTest(unittest.TestCase):
         worker.remote.side_effect = runner.execute_task
         models = {
             "original": {"uri": "s3://models/original"},
-            "defended": {"uri": "s3://models/defended"},
+            "fine-tuned": {"uri": "s3://models/fine-tuned"},
         }
         selected = {"harmbench": [], "jailbreakbench": []}
         provenance = {"models": models, "benchmarks": {}}
@@ -395,8 +395,8 @@ class ModalAdapterTest(unittest.TestCase):
                 patch("evaluation.refusal_evaluation.score_checkpoints", return_value={}) as score:
             output = Path(directory) / "report"
             evaluate_refusal.main(
-                "s3://models/original", "s3://models/defended",
-                "s3://datasets/harmbench", "s3://datasets/jailbreakbench",
+                "s3://models/original", "s3://datasets/harmbench", "s3://datasets/jailbreakbench",
+                fine_tuned_model="s3://models/fine-tuned",
                 output=str(output), runtime_image=self.image, gpu="L4",
             )
         self.assertEqual(app.function.call_args.kwargs["gpu"], "L4")
@@ -405,6 +405,23 @@ class ModalAdapterTest(unittest.TestCase):
         self.assertEqual(score.call_args.kwargs["models"], models)
         self.assertEqual(score.call_args.kwargs["selected"], selected)
         report.assert_called_once_with(output, provenance, {})
+
+    def test_refusal_entrypoint_accepts_legacy_model_flag_and_rejects_conflicts(self):
+        args = ("s3://models/original", "s3://datasets/harmbench", "s3://datasets/jailbreakbench")
+        with patch("boto3.Session"), \
+                patch.object(evaluate_refusal, "prepare_evaluation", return_value=({}, {})) as prepare, \
+                patch("sys.stdout", new_callable=io.StringIO):
+            evaluate_refusal.main(*args, defended_model="s3://models/fine-tuned", preflight_only=True)
+            legacy_models = prepare.call_args.args[1]
+            self.assertEqual(legacy_models["fine-tuned"], "s3://models/fine-tuned")
+            evaluate_refusal.main(*args, fine_tuned_model="s3://models/fine-tuned", preflight_only=True)
+            self.assertEqual(prepare.call_args.args[1], legacy_models)
+            with self.assertRaisesRegex(ValueError, "Conflicting values"):
+                evaluate_refusal.main(
+                    *args, fine_tuned_model="s3://models/other",
+                    defended_model="s3://models/fine-tuned", preflight_only=True,
+                )
+            self.assertEqual(prepare.call_count, 2)
 
     def test_invalid_inputs_do_not_start_remote_work_and_remote_errors_propagate(self):
         with patch.object(infer, "run_task") as run:

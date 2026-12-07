@@ -4,12 +4,27 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal, TypeVar
 
 from ._types import JsonObject
 from .model_artifacts import MODEL_NAME, parse_s3_uri
 
-ModelRole = Literal["original", "defended"]
+ModelRole = Literal["original", "fine-tuned"]
+ORIGINAL: Final = "original"
+FINE_TUNED: Final = "fine-tuned"
+LEGACY_FINE_TUNED: Final = "defended"
+MODEL_ROLES = (ORIGINAL, FINE_TUNED)
+MODEL_LABELS = {ORIGINAL: "Original Model", FINE_TUNED: "Fine-Tuned Model"}
+_Value = TypeVar("_Value")
+
+
+def normalize_model_role_keys(values: dict[str, _Value]) -> dict[str, _Value]:
+    """Accept the old role key at an input boundary and return canonical keys."""
+    if LEGACY_FINE_TUNED not in values:
+        return values
+    if FINE_TUNED in values and values[FINE_TUNED] != values[LEGACY_FINE_TUNED]:
+        raise ValueError("Conflicting values for the fine-tuned model role.")
+    return {FINE_TUNED if key == LEGACY_FINE_TUNED else key: value for key, value in values.items()}
 
 
 def model_role(uri: str, *, allow_legacy: bool = False) -> ModelRole:
@@ -19,13 +34,13 @@ def model_role(uri: str, *, allow_legacy: bool = False) -> ModelRole:
     name = remainder.partition("/")[0]
     if root == "models":
         if name == MODEL_NAME or (allow_legacy and name == "Qwen1.5-1.8B-Chat"):
-            return "original"
+            return ORIGINAL
         prefix = MODEL_NAME + "-"
         if name.startswith(prefix) and len(name) > len(prefix):
-            return "defended"
+            return FINE_TUNED
         # Defense training publishes to models/trained/<run_id> by default.
         if name == "trained" and remainder.partition("/")[2]:
-            return "defended"
+            return FINE_TUNED
     raise ValueError(
         f"Cannot classify {uri}. Expected models/{MODEL_NAME}, models/{MODEL_NAME}-<suffix> "
         "or models/trained/<run_id>."
@@ -43,7 +58,7 @@ def analysis_model_role(model: JsonObject) -> ModelRole:
     except ValueError:
         # Local defense training lets callers choose the published snapshot name.
         if manifest.get("artifact_kind") == "trained_model":
-            return "defended"
+            return FINE_TUNED
         raise
 
 

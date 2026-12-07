@@ -26,7 +26,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from infra.modal._experiment import STAGES, atomic_save
 from common.model_artifacts import parse_s3_uri
-from common.report_paths import is_report_path, label_report_path, model_role
+from common.report_paths import (
+    FINE_TUNED,
+    LEGACY_FINE_TUNED,
+    ORIGINAL,
+    is_report_path,
+    label_report_path,
+    model_role,
+)
 ENVIRONMENT_KEYS = ("CS182_MODAL_IMAGE", "MODEL_URI", "DATASET_URI", "OUTPUT_URI", "ANALYSIS_URI", "TRAINING_STATS_URI")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 CONFIGURATION_KEYS = ("dataset", "sample_size", "seed", "batch_size", "max_input_tokens", "folds",
@@ -175,10 +182,13 @@ def main():
             or args.model_s3_uri
         )
         try:
-            role = model_role(model_uri) if model_uri else "original"
+            role = model_role(model_uri) if model_uri else ORIGINAL
         except ValueError as error:
             parser.error(str(error))
         labeled_path = label_report_path(results_path, role)
+        if args.resume and role == FINE_TUNED:
+            if label_report_path(results_path, LEGACY_FINE_TUNED) == results_path:
+                labeled_path = results_path
         if args.resume and labeled_path != results_path:
             parser.error(f"Rename the checkpoint and its lock to match the model role before resuming: {labeled_path}")
         results_path = labeled_path

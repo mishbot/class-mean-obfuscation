@@ -14,6 +14,7 @@ from common.dataset_artifacts import download_dataset, read_prompt_rows
 from common.dataset_partition import load_partition
 from common.inference import generate_many
 from common.model_artifacts import MANIFEST, download_model, parse_s3_uri, sha256, validate_manifest
+from common.report_paths import FINE_TUNED, MODEL_ROLES, ORIGINAL, normalize_model_role_keys
 
 from .refusal_datasets import BENCHMARKS, load_refusal_dataset
 
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
 MAX_NEW_TOKENS = 128
 BOOTSTRAP_SAMPLES = 10_000
 BOOTSTRAP_SEED = 0
-MODEL_ROLES = ("original", "defended")
 LEGACY_TRAINING_FILES = ("harmful_train.json", "harmless_train.json")
 # Arditi et al., Appendix D.1, stored in their case-insensitive form.
 REFUSAL_PHRASES = (
@@ -156,8 +156,9 @@ def prepare_evaluation(
     legacy_training_pools: PathInput | None = None,
 ) -> tuple[dict[str, list[dict[str, str]]], JsonObject]:
     """Pin the model manifests and audit evaluation membership before submitting GPU work."""
-    if model_uris["original"].rstrip("/") == model_uris["defended"].rstrip("/"):
-        raise ValueError("Original and defended checkpoints must be distinct snapshots.")
+    model_uris = normalize_model_role_keys(model_uris)
+    if model_uris[ORIGINAL].rstrip("/") == model_uris[FINE_TUNED].rstrip("/"):
+        raise ValueError("Original and fine-tuned checkpoints must be distinct snapshots.")
     cache = Path(cache_dir)
     training_prompts: set[str] = set()
     models: JsonObject = {}
@@ -170,10 +171,10 @@ def prepare_evaluation(
         validate_manifest(manifest)
         model: JsonObject = {"uri": uri, "manifest_sha256": hashlib.sha256(data).hexdigest()}
         training = manifest.get("training")
-        if role == "defended" and legacy_training_pools is not None:
+        if role == FINE_TUNED and legacy_training_pools is not None:
             if training is not None or manifest.get("artifact_kind") != "modal_volume_import":
                 raise ValueError(
-                    "Legacy training pools apply only to a defended Modal import without "
+                    "Legacy training pools apply only to a fine-tuned Modal import without "
                     "embedded training provenance."
                 )
             prompts, provenance = _legacy_training_pools(legacy_training_pools)
@@ -183,12 +184,12 @@ def prepare_evaluation(
             prompts, provenance = _training_partition(s3, training, cache / "training")
             training_prompts.update(prompts)
             model["training"] = provenance
-        elif role == "defended" and manifest.get("artifact_kind") == "modal_volume_import":
+        elif role == FINE_TUNED and manifest.get("artifact_kind") == "modal_volume_import":
             raise ValueError(
-                "The defended checkpoint lacks pinned project training provenance. "
+                "The fine-tuned checkpoint lacks pinned project training provenance. "
                 "Pass --legacy-training-pools with the original run's saved training pools."
             )
-        elif role != "original" or manifest.get("artifact_kind") != "upstream_model":
+        elif role != ORIGINAL or manifest.get("artifact_kind") != "upstream_model":
             raise ValueError(f"The {role} checkpoint lacks pinned project training provenance.")
         models[role] = model
 
@@ -215,6 +216,7 @@ def score_checkpoints(
 ) -> dict[str, list[JsonObject]]:
     """Return only prompt IDs and labels. Generate against each model once."""
     flat = [row["prompt"] for name in BENCHMARKS for row in selected[name]]
+    models = normalize_model_role_keys(models)
     scored = {}
     for role in MODEL_ROLES:
         model = models[role]
@@ -229,8 +231,8 @@ def score_checkpoints(
         name: [
             {
                 "prompt_id": row["prompt_id"],
-                "original": next(scored["original"]),
-                "defended": next(scored["defended"]),
+                ORIGINAL: next(scored[ORIGINAL]),
+                FINE_TUNED: next(scored[FINE_TUNED]),
             }
             for row in selected[name]
         ]
@@ -243,16 +245,17 @@ def bootstrap_rates(labels: list[JsonObject]) -> dict[str, JsonObject]:
     if not labels:
         raise ValueError("Cannot bootstrap an empty benchmark.")
     count = len(labels)
-    pairs = [(int(row["original"]), int(row["defended"])) for row in labels]
+    rows = map(normalize_model_role_keys, labels)
+    pairs = [(int(row[ORIGINAL]), int(row[FINE_TUNED])) for row in rows]
     rng = random.Random(BOOTSTRAP_SEED)
-    draws: dict[str, list[int]] = {"original": [], "defended": [], "difference": []}
+    draws: dict[str, list[int]] = {ORIGINAL: [], FINE_TUNED: [], "difference": []}
     for _ in range(BOOTSTRAP_SAMPLES):
-        original, defended = map(sum, zip(*rng.choices(pairs, k=count)))
-        draws["original"].append(original)
-        draws["defended"].append(defended)
-        draws["difference"].append(defended - original)
-    original, defended = map(sum, zip(*pairs))
-    estimates = {"original": original, "defended": defended, "difference": defended - original}
+        original, fine_tuned = map(sum, zip(*rng.choices(pairs, k=count)))
+        draws[ORIGINAL].append(original)
+        draws[FINE_TUNED].append(fine_tuned)
+        draws["difference"].append(fine_tuned - original)
+    original, fine_tuned = map(sum, zip(*pairs))
+    estimates = {ORIGINAL: original, FINE_TUNED: fine_tuned, "difference": fine_tuned - original}
     result = {}
     for metric, values in draws.items():
         percentiles = quantiles(values, n=40, method="inclusive")

@@ -7,14 +7,20 @@ import tempfile
 from pathlib import Path
 
 from common._types import JsonObject, PathInput
+from common.report_paths import (
+    FINE_TUNED,
+    MODEL_LABELS,
+    MODEL_ROLES,
+    ORIGINAL,
+    normalize_model_role_keys,
+)
 
 from .refusal_evaluation import BOOTSTRAP_SAMPLES, BOOTSTRAP_SEED, MAX_NEW_TOKENS, bootstrap_rates
 
 BENCHMARK_LABELS = {"harmbench": "HarmBench", "jailbreakbench": "JailbreakBench"}
 METRIC_LABELS = {
-    "original": "Original",
-    "defended": "Fine-tuned",
-    "difference": "Fine-tuned minus original",
+    **MODEL_LABELS,
+    "difference": f"{MODEL_LABELS[FINE_TUNED]} minus {MODEL_LABELS[ORIGINAL]}",
 }
 METHOD = (
     "Greedy decoding, up to 128 new tokens. Refusal is a case-insensitive substring match. "
@@ -36,8 +42,9 @@ def _table(summary: JsonObject) -> str:
         "",
         (
             "| Benchmark | Source prompts | Training overlap | Within-benchmark duplicate | "
-            "Cross-benchmark duplicate | Evaluated | Original rate (95% CI) | "
-            "Fine-tuned rate (95% CI) | Difference (95% CI) |"
+            "Cross-benchmark duplicate | Evaluated | "
+            f"{MODEL_LABELS[ORIGINAL]} rate (95% CI) | "
+            f"{MODEL_LABELS[FINE_TUNED]} rate (95% CI) | Difference (95% CI) |"
         ),
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
@@ -47,7 +54,7 @@ def _table(summary: JsonObject) -> str:
         lines.append(
             f"| {BENCHMARK_LABELS[name]} | {entry['source_count']} | {excluded['training']} | "
             f"{excluded['within_benchmark']} | {excluded['other_benchmark']} | {entry['count']} | "
-            f"{_format(results['original'], '%')} | {_format(results['defended'], '%')} | "
+            f"{_format(results[ORIGINAL], '%')} | {_format(results[FINE_TUNED], '%')} | "
             f"{_format(results['difference'], ' pp')} |"
         )
     return "\n".join(lines) + "\n"
@@ -60,7 +67,7 @@ def _plot(summary: JsonObject, path: Path) -> None:
     figure = make_subplots(rows=1, cols=2, subplot_titles=("Refusal rate", "Paired difference"))
     for index, (name, entry) in enumerate(summary["benchmarks"].items()):
         for column, metrics, unit in (
-            (1, ("original", "defended"), "%"),
+            (1, MODEL_ROLES, "%"),
             (2, ("difference",), " pp"),
         ):
             results = [entry["results"][metric] for metric in metrics]
@@ -114,8 +121,11 @@ def write_report(
         raise FileExistsError(f"Evaluation output already exists at {destination}.")
     if set(labels) != set(provenance["benchmarks"]):
         raise ValueError("Evaluation labels do not cover both requested benchmarks.")
+    labels = {
+        name: [normalize_model_role_keys(row) for row in rows] for name, rows in labels.items()
+    }
     summary = {
-        "schema_version": 1,
+        "schema_version": 2,
         "scorer": "arditi-substrings-case-insensitive",
         "decoding": "greedy",
         "max_new_tokens": MAX_NEW_TOKENS,
@@ -125,7 +135,7 @@ def write_report(
             "seed": BOOTSTRAP_SEED,
             "method": "paired prompt-level percentile",
         },
-        "models": provenance["models"],
+        "models": normalize_model_role_keys(provenance["models"]),
         "benchmarks": {},
     }
     for name, entry in provenance["benchmarks"].items():
