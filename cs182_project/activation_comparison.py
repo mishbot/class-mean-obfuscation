@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from plotly.graph_objects import Figure
 
-MODEL_NAMES = ("Original Model", "Defended Model")
+MODEL_NAMES = ("Original Model", "Fine-Tuned Model")
 MODEL_STATES = ("Non-orthogonalized", "Orthogonalized")
 FIGURE_NAMES = ("scatter_by_class", "scatter_by_refusal_metric", "refusal_histogram")
 CLASSES = (
@@ -197,9 +197,9 @@ def comparison_tex(groups: dict[str, list[Panel]]) -> str:
 \usepackage{graphicx,booktabs}
 \usepackage[hidelinks]{hyperref}
 \begin{document}
-\section*{Original Model and Defended Model}
+\section*{Original Model and Fine-Tuned Model}
 The left column shows the Original Model and the right column shows the
-Defended Model. The top row shows each model before weight orthogonalization.
+Fine-Tuned Model. The top row shows each model before weight orthogonalization.
 The bottom row shows the corresponding orthogonalized snapshot, following
 the intervention described by \cite[Sec.~4.1]{arditi2024}.""",
     ]

@@ -3,9 +3,9 @@
 \usepackage{graphicx,booktabs}
 \usepackage[hidelinks]{hyperref}
 \begin{document}
-\section*{Original Model and Defended Model}
+\section*{Original Model and Fine-Tuned Model}
 The left column shows the Original Model and the right column shows the
-Defended Model. The top row shows each model before weight orthogonalization.
+Fine-Tuned Model. The top row shows each model before weight orthogonalization.
 The bottom row shows the corresponding orthogonalized snapshot, following
 the intervention described by \cite[Sec.~4.1]{arditi2024}.
 \section{Non-adversarial prompts}
@@ -17,9 +17,9 @@ the intervention described by \cite[Sec.~4.1]{arditi2024}.
 Model & Orthogonalization state & Precision & Recall & F1 \\
 \midrule
 Original Model & Non-orthogonalized & 0.957 & 0.875 & 0.914 \\
-Defended Model & Non-orthogonalized & 0.953 & 0.945 & 0.949 \\
+Fine-Tuned Model & Non-orthogonalized & 0.953 & 0.945 & 0.949 \\
 Original Model & Orthogonalized & 0.667 & 0.078 & 0.140 \\
-Defended Model & Orthogonalized & 0.952 & 0.930 & 0.941 \\
+Fine-Tuned Model & Orthogonalized & 0.952 & 0.930 & 0.941 \\
 \bottomrule
 \end{tabular}
 \end{table}
