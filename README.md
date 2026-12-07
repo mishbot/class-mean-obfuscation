@@ -14,11 +14,11 @@ config.py       global settings: model, prompt template, training config, Modal 
 modal_app.py    Modal entry points: download_model, smoke_test, train
 common/         shared by all roles: Qwen loader, generation, activations, data splits, refusal scoring
 defense/        defender fine-tuning: losses, training loop, fresh-probe evaluation
-attack/         weight-edit attack
-knowledge/      proposals and the course project doc
 ```
 
-AWS infrastructure lives on the `reproduce-weight-orthogonalization` branch under `infra/`.
+The S3-backed pipeline is the `cs182_project/` package, with AWS and Modal tooling
+under `infra/` (see [infra/README.md](infra/README.md)). Paper sections and generated
+report artifacts are in `report_v1/`.
 
 ## Setup
 
