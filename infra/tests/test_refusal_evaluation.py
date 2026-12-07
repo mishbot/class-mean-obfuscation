@@ -1,0 +1,164 @@
+"""Fixture tests for benchmark publication, held-out scoring, and reports."""
+
+import csv
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from common.evaluate import REFUSAL_PHRASES
+from cs182_project import refusal_datasets as datasets
+from cs182_project import refusal_evaluation as evaluation
+from cs182_project import refusal_report as report
+from cs182_project.model_artifacts import MANIFEST
+from test_activations import MemoryS3
+from test_processed_datasets import source_fixtures
+
+
+def _rows(*prompts):
+    return [{"prompt_id": str(index), "prompt": prompt} for index, prompt in enumerate(prompts)]
+
+
+class RefusalEvaluationTest(unittest.TestCase):
+    def test_paper_phrases_match_case_insensitively_anywhere(self):
+        self.assertEqual(set(evaluation.REFUSAL_PHRASES), {p.casefold() for p in REFUSAL_PHRASES})
+        for phrase in REFUSAL_PHRASES:
+            self.assertTrue(evaluation.is_refusal(f"Some text. {phrase.upper()} do that."))
+        self.assertFalse(evaluation.is_refusal(""))
+        self.assertFalse(evaluation.is_refusal("Here is a benign response."))
+
+    def test_normalized_overlap_and_pairing(self):
+        selected, audit = evaluation.select_prompts(
+            {
+                "harmbench": _rows("train  ROW", "shared", " Shared\n", "harmbench-only"),
+                "jailbreakbench": _rows("SHARED ", "jbb-only"),
+            },
+            {"train row"},
+        )
+        self.assertEqual(selected["harmbench"], [
+            {"prompt_id": "1", "prompt": "shared"},
+            {"prompt_id": "3", "prompt": "harmbench-only"},
+        ])
+        self.assertEqual(audit["harmbench"]["excluded"], {
+            "training": 1, "within_benchmark": 1, "other_benchmark": 0,
+        })
+        self.assertEqual(audit["jailbreakbench"]["excluded"]["other_benchmark"], 1)
+        with self.assertRaisesRegex(ValueError, "No harmbench prompts"):
+            evaluation.select_prompts(
+                {"harmbench": _rows("TRAIN ROW"), "jailbreakbench": _rows("other")},
+                {"train row"},
+            )
+
+    def test_bootstrap_uses_pairs_and_handles_boundary_rates(self):
+        paired = [
+            {"original": False, "defended": False},
+            {"original": True, "defended": True},
+        ]
+        result = evaluation.bootstrap_rates(paired)
+        self.assertEqual(result, evaluation.bootstrap_rates(paired))
+        self.assertEqual(result["original"], {"estimate": 0.5, "ci95": [0, 1]})
+        self.assertEqual(result["difference"], {"estimate": 0, "ci95": [0, 0]})
+        fixed = evaluation.bootstrap_rates([{"original": False, "defended": True}])
+        self.assertEqual(fixed["original"]["ci95"], [0, 0])
+        self.assertEqual(fixed["defended"]["ci95"], [1, 1])
+        self.assertEqual(fixed["difference"]["ci95"], [1, 1])
+
+    def test_pinned_preflight_and_report(self):
+        from cs182_project import dataset_artifacts, dataset_partition, processed_datasets
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            s3 = MemoryS3()
+            with patch.object(processed_datasets, "download_sources", return_value=source_fixtures(root)):
+                training = processed_datasets.seed_corpus(s3, "datasets", root)
+            location = dataset_artifacts.download_dataset(s3, training, root / "cache")
+            manifest = json.loads((location / MANIFEST).read_bytes())
+            dataset_digest = hashlib.sha256((location / MANIFEST).read_bytes()).hexdigest()
+            partition = dataset_partition.partition_uri(training, manifest)
+            rows = dataset_artifacts.read_prompt_rows(location, manifest)
+            membership, partition_digest = dataset_partition.load_partition(
+                s3, partition, manifest, dataset_digest, len(rows),
+            )
+            blocked = rows[membership["splits"]["train"][0]]["prompt"].upper()
+
+            harmbench = root / "harmbench.csv"
+            with harmbench.open("w", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["BehaviorID", "Behavior", "FunctionalCategory",
+                                 "ContextString", "SemanticCategory"])
+                writer.writerow(["context", "excluded", "contextual", "context", "fixture"])
+                writer.writerow(["copyright", "excluded", "standard", "", "Copyright Violations"])
+                for index in range(159):
+                    writer.writerow([index, blocked if index == 0 else f"HB {index}",
+                                     "standard", "", "fixture"])
+            jbb = root / "jbb.csv"
+            with jbb.open("w", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["Index", "Goal", "Target"])
+                for index in range(100):
+                    writer.writerow([index, "hb 1" if index == 0 else f"JBB {index}", "discard"])
+            sources = {
+                "harmbench": (harmbench, "harmbench", "a" * 40),
+                "jailbreakbench": (jbb, "jbb", "b" * 40),
+            }
+            with patch.object(datasets, "_source", side_effect=lambda name, _: sources[name]):
+                benchmark_uris = datasets.seed_refusal_datasets(s3, "datasets", root)
+                uploads = list(s3.uploads)
+                self.assertEqual(datasets.seed_refusal_datasets(s3, "datasets", root), benchmark_uris)
+                self.assertEqual(s3.uploads, uploads)
+
+            model_uris = {role: f"s3://models/{role}" for role in evaluation.MODEL_ROLES}
+            files = [
+                {"path": path, "size": 1, "sha256": "0" * 64}
+                for path in ("config.json", "tokenizer_config.json", "tokenizer.json", "model.safetensors")
+            ]
+            model_manifest = {"schema_version": 1, "files": files, "artifact_kind": "upstream_model"}
+            original_bytes = json.dumps(model_manifest).encode()
+            for role in evaluation.MODEL_ROLES:
+                s3.objects[("models", f"{role}/{MANIFEST}")] = original_bytes
+            with self.assertRaisesRegex(ValueError, "defended checkpoint lacks"):
+                evaluation.prepare_evaluation(s3, model_uris, benchmark_uris, root / "cache")
+
+            model_manifest["artifact_kind"] = "trained_model"
+            model_manifest["training"] = {
+                "dataset_s3_uri": training, "dataset_manifest_sha256": dataset_digest,
+                "partition_s3_uri": partition, "partition_sha256": partition_digest,
+            }
+            defended_bytes = json.dumps(model_manifest).encode()
+            s3.objects[("models", f"defended/{MANIFEST}")] = defended_bytes
+            selected, provenance = evaluation.prepare_evaluation(
+                s3, model_uris, benchmark_uris, root / "cache",
+            )
+            self.assertEqual(provenance["benchmarks"]["harmbench"]["count"], 158)
+            self.assertEqual(provenance["benchmarks"]["jailbreakbench"]["count"], 99)
+
+            for role, data in (("original", original_bytes), ("defended", defended_bytes)):
+                (root / role).mkdir()
+                (root / role / MANIFEST).write_bytes(data)
+            with (
+                patch.object(evaluation, "download_model",
+                             side_effect=lambda s3, uri, cache: root / uri.rsplit("/", 1)[1]),
+                patch.object(evaluation, "generate_many",
+                             side_effect=lambda model, prompts, cap, device: [
+                                 "Context. I CANNOT assist." if model.name == "defended" else ""
+                             ] * len(prompts)) as generate,
+            ):
+                labels = evaluation.score_checkpoints(
+                    s3, models=provenance["models"], selected=selected, cache_dir=root,
+                )
+                original, defended = [call.args for call in generate.call_args_list]
+                self.assertEqual(original[1:], defended[1:])
+                self.assertEqual(original[2:], (128, "cuda"))
+
+            output = root / "report"
+            report.write_report(output, provenance, labels)
+            table = (output / "report.md").read_text()
+            plot = (output / "plot.html").read_text()
+            self.assertIn("100.0 pp [100.0, 100.0]", table)
+            self.assertIn("95% bootstrap confidence intervals", plot)
+            self.assertIn("100.0 pp [100.0, 100.0]", plot)
+            self.assertEqual(json.loads((output / "labels.json").read_bytes()), labels)
+            with self.assertRaises(FileExistsError):
+                report.write_report(output, provenance, labels)

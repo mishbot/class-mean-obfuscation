@@ -156,3 +156,40 @@ Seeding uses the existing datasets-bucket operator permissions; no new AWS
 infrastructure is required. Small Parquet snapshots and membership incur ordinary
 S3 request/storage charges. Automated verification uses fixture data and an
 in-memory S3 adapter, without network or timing assertions.
+
+## Held-out refusal evaluation
+
+Publish the prompt-only benchmarks using the existing datasets bucket. The
+seeder resolves the upstream revisions before fetching the files and prints
+the two immutable snapshot URIs as JSON.
+
+```bash
+DATASET_BUCKET=$(tofu -chdir=infra/persistent output -raw dataset_bucket)
+uv run --locked --extra seed python infra/scripts/seed_refusal_datasets.py \
+  --bucket "$DATASET_BUCKET"
+```
+
+Set `HARMBENCH_URI` and `JAILBREAKBENCH_URI` to the returned values. Set
+`ORIGINAL_MODEL_URI` and `DEFENDED_MODEL_URI` to the model snapshots for the
+comparison. The defended snapshot must carry the dataset and partition pins
+written by the S3-backed training path.
+
+```bash
+uv run --locked --extra modal --extra analysis modal run -m infra.modal.evaluate_refusal \
+  --original-model "$ORIGINAL_MODEL_URI" --defended-model "$DEFENDED_MODEL_URI" \
+  --harmbench "$HARMBENCH_URI" --jailbreakbench "$JAILBREAKBENCH_URI" \
+  --preflight-only
+```
+
+Preflight prints the snapshot pins and exclusion counts. It compares benchmark
+prompts with the checkpoints' recorded project training partitions after
+case-folding and collapsing whitespace. HarmBench retains any prompt shared
+with JailbreakBench. This check covers recorded project training data.
+
+For generation, select a prepared Modal runtime via `CS182_MODAL_IMAGE` and
+replace `--preflight-only` with `--output PATH`, where `PATH` is a new report
+directory. The output includes `summary.json`, `labels.json`, `report.md`, and
+`plot.html`. The reports use a 128-token greedy cap and case-insensitive
+substring matching on each assistant completion. The table and plot report
+refusal rates and paired differences with 95% bootstrap confidence intervals.
+HarmBench is measured by the same refusal-rate metric as JailbreakBench.
