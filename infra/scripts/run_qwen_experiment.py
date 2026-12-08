@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from infra.modal._experiment import STAGES, atomic_save
+from attack.analysis_directions import DEFAULT_RHAT, RHAT_CHOICES
 from common.model_artifacts import parse_s3_uri
 from common.report_paths import (
     FINE_TUNED,
@@ -38,7 +39,7 @@ ENVIRONMENT_KEYS = ("CS182_MODAL_IMAGE", "MODEL_URI", "DATASET_URI", "OUTPUT_URI
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 CONFIGURATION_KEYS = ("dataset", "sample_size", "seed", "batch_size", "max_input_tokens", "folds",
                       "include_adversarial", "project", "region", "modal_profile",
-                      "partition_s3_uri", "seed_model", "partition_dataset", "model_s3_uri")
+                      "partition_s3_uri", "seed_model", "partition_dataset", "model_s3_uri", "rhat")
 
 
 def restore_configuration(parser, args):
@@ -60,6 +61,8 @@ def restore_configuration(parser, args):
             # Older v2 checkpoints predate model selection and already pin their
             # baseline in original_model/environment. Preserve that selection.
             saved.setdefault("model_s3_uri", None)
+            # Checkpoints from before direction selection was configurable all used the default.
+            saved.setdefault("rhat", DEFAULT_RHAT)
         if state.get("schema_version") == 2 and (not isinstance(saved, dict)
                 or any(key not in saved for key in CONFIGURATION_KEYS)):
             raise ValueError("Checkpoint is missing its saved configuration")
@@ -126,6 +129,10 @@ def main():
     parser.add_argument("--max-input-tokens", type=int, default=2048)
     parser.add_argument("--folds", type=int, default=5)
     parser.add_argument("--include-adversarial", action="store_true")
+    parser.add_argument("--rhat", choices=RHAT_CHOICES, default=DEFAULT_RHAT,
+                        help="Direction removed by the attack (default: %(default)s, the analysis's best "
+                             "midpoint-F1 layer below its late-layer cutoff; "
+                             "diff_of_means_max_f1_all_layers drops the cutoff)")
     parser.add_argument("--project", default=os.environ.get("CS182_PROJECT", "cs182-cddr"))
     parser.add_argument("--region", default=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1")
     parser.add_argument("--modal-profile", help="Modal profile; otherwise use the existing Modal configuration")
@@ -209,7 +216,7 @@ def main():
                    sample_size=args.sample_size, sampling_seed=args.seed, folds=args.folds,
                    batch_size=args.batch_size, max_input_tokens=args.max_input_tokens,
                    dataset_selection=args.dataset, modal_profile=args.modal_profile,
-                   include_adversarial=args.include_adversarial, rhat="diff_of_means_max_f1")
+                   include_adversarial=args.include_adversarial, rhat=args.rhat)
     results["invocation_id"] = uuid.uuid4().hex
     results.setdefault("experiment_id", uuid.uuid4().hex)
     if not re.fullmatch(r"[0-9a-f]{32}", results["experiment_id"]):
@@ -346,10 +353,10 @@ def main():
 
         original_activations = collect(env["MODEL_URI"], "original")
         original_report = analyze(original_activations, "original")
-        print("\n=== Orthogonalize using non-adversarial difference of means at best F1 ===", flush=True)
+        print(f"\n=== Orthogonalize using direction {args.rhat} ===", flush=True)
         edited = stage("orthogonalized_model", "orthogonalize_model",
                        dict(model_s3_uri=env["MODEL_URI"], analysis_s3_uri=original_report.rsplit("/", 1)[0],
-                            rhat="diff_of_means_max_f1", device="auto"),
+                            rhat=args.rhat, device="auto"),
                        "s3://MODELS_BUCKET/models/ORTHOGONALIZED_MODEL")
         edited_activations = collect(edited, "orthogonalized")
         analyze(edited_activations, "orthogonalized")

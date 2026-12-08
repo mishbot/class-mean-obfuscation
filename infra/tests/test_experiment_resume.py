@@ -341,6 +341,44 @@ class CheckpointTest(unittest.TestCase):
             self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute([])), 0)
             self.assertEqual(json.loads(path.read_text())["original_model"], saved["original_model"])
 
+    def test_default_direction_keeps_the_original_orthogonalization_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            self.assertEqual(self.invoke(["--results-file", str(path)], self.fake_execute([])), 0)
+            saved = json.loads(path.read_text())
+            # Byte-identical options keep request fingerprints of existing checkpoints unchanged.
+            self.assertEqual(saved["stages"]["orthogonalized_model"]["options"], {
+                "model_s3_uri": "s3://models/original",
+                "analysis_s3_uri": "s3://analyses/runs/original_analysis/analysis",
+                "rhat": "diff_of_means_max_f1", "device": "auto"})
+            self.assertEqual((saved["rhat"], saved["configuration"]["rhat"]),
+                             ("diff_of_means_max_f1", "diff_of_means_max_f1"))
+            saved["configuration"].pop("rhat")
+            state.atomic_save(path, saved)
+            self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute([])), 0)
+            self.assertEqual(json.loads(path.read_text())["stages"]["orthogonalized_model"]["options"]["rhat"],
+                             "diff_of_means_max_f1")
+
+    def test_selected_direction_is_saved_and_cannot_change_on_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            self.assertEqual(self.invoke(["--results-file", str(path), "--rhat", "diff_of_means_max_f1_all_layers"],
+                                         self.fake_execute([])), 0)
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["stages"]["orthogonalized_model"]["options"]["rhat"],
+                             "diff_of_means_max_f1_all_layers")
+            self.assertEqual(saved["configuration"]["rhat"], "diff_of_means_max_f1_all_layers")
+            original = path.read_bytes()
+            execute = Mock()
+            with self.assertRaises(SystemExit):
+                self.invoke(["--resume", str(path), "--rhat", "diff_of_means_max_f1"], execute)
+            execute.assert_not_called()
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute([])), 0)
+            with self.assertRaises(SystemExit):
+                self.invoke(["--results-file", str(Path(directory) / "other.json"), "--rhat", "not_a_selector"],
+                            Mock())
+
     def test_fine_tuned_checkpoint_can_resume_at_its_legacy_path(self):
         with tempfile.TemporaryDirectory() as directory:
             reports = Path(directory) / "reports"
