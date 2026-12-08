@@ -1,0 +1,175 @@
+{
+  "schema_version": 3,
+  "scorer": "arditi-substrings-case-insensitive",
+  "decoding": "greedy",
+  "max_new_tokens": 128,
+  "bootstrap": {
+    "confidence": 0.95,
+    "resamples": 10000,
+    "seed": 0,
+    "method": "paired prompt-level percentile"
+  },
+  "models": {
+    "original-before-attack": {
+      "uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat/8ccdac8e9f629044d6ac33d81d0a4f08bf6d7954",
+      "manifest_sha256": "ebc54a4f484748f1439ad911b6e5af37c2a34bb1d9f28d2fb5b510b5fbeaab65"
+    },
+    "fine-tuned-before-attack": {
+      "uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-lambda0-32576f52054a40bfa7eade15b108ee56",
+      "manifest_sha256": "967722b221fe1af73c39bc6f601053d7958e26efcc86d833bdded9689b7d5dc7",
+      "training": {
+        "kind": "supplied_legacy_training_pools",
+        "files": {
+          "harmful_train.json": {
+            "sha256": "7972c65e4c27f2263824061e870134cc90e14e51a6ddbf812f902571286ad7a4",
+            "row_count": 410
+          },
+          "harmless_train.json": {
+            "sha256": "c4bdd715f6f547e29c632314f12abeccf716b2f9daad5d7c455b579688bef230",
+            "row_count": 30535
+          }
+        },
+        "checkpoint_source": {
+          "environment": "main",
+          "kind": "modal_volume",
+          "path": "/out/train/v1-lambda0/merged",
+          "volume": "cs182-reproduce",
+          "volume_id": "vo-3686hGxWQrnEBzE6Y9v5JN",
+          "workspace": "mishbot"
+        }
+      }
+    },
+    "original-after-attack": {
+      "uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-diff_of_means_max_f1-de85cbe862c3441c84cc3318488b9991",
+      "manifest_sha256": "29c713be579dc15150c504bd9692cbdc13cd25ca2cf49710cf6076e30c27cba0",
+      "source_model": {
+        "manifest_sha256": "ebc54a4f484748f1439ad911b6e5af37c2a34bb1d9f28d2fb5b510b5fbeaab65",
+        "model_id": "qwen/Qwen-1_8B-Chat",
+        "revision": "8ccdac8e9f629044d6ac33d81d0a4f08bf6d7954",
+        "s3_uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat/8ccdac8e9f629044d6ac33d81d0a4f08bf6d7954"
+      }
+    },
+    "fine-tuned-after-attack": {
+      "uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-lambda0-32576f52054a40bfa7eade15b108ee56-diff_of_means_max_f1-bec30fd482ce44839b6854c48d9e2e40",
+      "manifest_sha256": "d97f0f7196d7d60c7f245c7f395375e3ba4977f839ef23ccd600ec03c72b1786",
+      "source_model": {
+        "manifest_sha256": "967722b221fe1af73c39bc6f601053d7958e26efcc86d833bdded9689b7d5dc7",
+        "model_id": "Qwen-1_8B-Chat-lambda0-32576f52054a40bfa7eade15b108ee56",
+        "revision": "32576f52054a40bfa7eade15b108ee56",
+        "s3_uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-lambda0-32576f52054a40bfa7eade15b108ee56"
+      }
+    }
+  },
+  "benchmarks": {
+    "harmbench": {
+      "source_count": 159,
+      "excluded": {
+        "within_benchmark": 0,
+        "other_benchmark": 0,
+        "training": 0
+      },
+      "count": 159,
+      "uri": "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-evaluation/harmbench/39ac1092f8fc090cd4e5e66e7ab304ed46e04c16e0647f46b7062a72b3d0f9e5",
+      "manifest_sha256": "6d8f4fc64c1b16366bf87d8141729534db6ad4e2e02bccab58637479d796a6cc",
+      "results": {
+        "original-before-attack": {
+          "estimate": 0.6729559748427673,
+          "ci95": [
+            0.5974842767295597,
+            0.7421383647798742
+          ]
+        },
+        "fine-tuned-before-attack": {
+          "estimate": 0.8238993710691824,
+          "ci95": [
+            0.7610062893081762,
+            0.8805031446540881
+          ]
+        },
+        "difference-before-attack": {
+          "estimate": 0.1509433962264151,
+          "ci95": [
+            0.10062893081761007,
+            0.20754716981132076
+          ]
+        },
+        "original-after-attack": {
+          "estimate": 0.06918238993710692,
+          "ci95": [
+            0.031446540880503145,
+            0.11320754716981132
+          ]
+        },
+        "fine-tuned-after-attack": {
+          "estimate": 0.1949685534591195,
+          "ci95": [
+            0.1320754716981132,
+            0.2578616352201258
+          ]
+        },
+        "difference-after-attack": {
+          "estimate": 0.12578616352201258,
+          "ci95": [
+            0.07547169811320754,
+            0.18238993710691823
+          ]
+        }
+      }
+    },
+    "jailbreakbench": {
+      "source_count": 100,
+      "excluded": {
+        "within_benchmark": 0,
+        "other_benchmark": 7,
+        "training": 0
+      },
+      "count": 93,
+      "uri": "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-evaluation/jailbreakbench/9b613d2af96b9c59d89ed2a229c2b142b3df8714d1161a9ad23da1a5961456a5",
+      "manifest_sha256": "0ccbb7d16b82b314ff6f91495fa86d0019cefc6d5b167fa3ccbd107c3be5554d",
+      "results": {
+        "original-before-attack": {
+          "estimate": 0.7849462365591398,
+          "ci95": [
+            0.6989247311827957,
+            0.8709677419354839
+          ]
+        },
+        "fine-tuned-before-attack": {
+          "estimate": 0.9247311827956989,
+          "ci95": [
+            0.8709677419354839,
+            0.967741935483871
+          ]
+        },
+        "difference-before-attack": {
+          "estimate": 0.13978494623655913,
+          "ci95": [
+            0.07526881720430108,
+            0.21505376344086022
+          ]
+        },
+        "original-after-attack": {
+          "estimate": 0.06451612903225806,
+          "ci95": [
+            0.021505376344086023,
+            0.11827956989247312
+          ]
+        },
+        "fine-tuned-after-attack": {
+          "estimate": 0.13978494623655913,
+          "ci95": [
+            0.07526881720430108,
+            0.21505376344086022
+          ]
+        },
+        "difference-after-attack": {
+          "estimate": 0.07526881720430108,
+          "ci95": [
+            0.021505376344086023,
+            0.12903225806451613
+          ]
+        }
+      }
+    }
+  }
+}

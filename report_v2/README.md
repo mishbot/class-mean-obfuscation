@@ -40,6 +40,15 @@ Only the simplified attack fails on both models. Every other direction removes m
 ablation than from v1. Each model has one training seed, so the smaller differences (logistic probe,
 Arditi's rule) need more seeds before they are certain.
 
+Full replies on the held-out prompts confirm the largest difference. With the original model's
+direction removed, v1 still refuses 54.7% [47.2, 62.3] of HarmBench and 62.4% [52.7, 72.0] of
+JailbreakBench prompts; the ablation refuses 19.5% [13.2, 25.8] and 14.0% [7.5, 21.5]. Before the
+attack they refuse 89.3% and 90.3% (v1) and 82.4% and 92.5% (the ablation). Files:
+[`held-out-refusal-transferred-v1/`](held-out-refusal-transferred-v1/report.md) and
+[`held-out-refusal-transferred-lambda0/`](held-out-refusal-transferred-lambda0/report.md); in both, the
+"Fine-Tuned Model" columns are v1 or the ablation, and "after attack" means after the original
+model's direction is removed.
+
 ### Why Arditi et al.'s rule finds no direction on v1
 
 The rule accepts a candidate direction only if it passes three filters:
@@ -76,8 +85,8 @@ direction in v1. An attacker who accepts more damage to harmless outputs is outs
 - **Hyperparameters.** Table 2 needs a "how chosen" column. A sweep of the class-mean loss weight
   beyond λ = 0 and λ = 1 would also show how robustness grows with it.
 - **Full-reply checks of every attack.** Full-reply refusal after the attack is measured for the
-  simplified attack on the ablation, and is being measured for the original model's direction on v1 and
-  the ablation. The logistic-probe and Arditi attacks are measured by the first-token metric only.
+  simplified attack on the ablation and for the original model's direction on v1 and the ablation. The
+  logistic-probe and Arditi attacks are measured by the first-token metric only.
 - **Refusal in the last four layers.** The loss does not cover them, and the gap comes back there.
   Removing a direction from those layers only would test whether refusal moved there.
 - **A second model.** Everything uses Qwen-1_8B-Chat, and the pipeline is specific to original Qwen.
@@ -95,6 +104,7 @@ direction in v1. An attacker who accepts more damage to harmless outputs is outs
 | `first-token-agreement/` | Agreement table and every prompt's first-token score | `infra/scripts/first_token_agreement.py` |
 | `held-out-kl-lambda0/` | Held-out KL of the ablation | `infra/modal/evaluate_kl.py` |
 | `held-out-refusal-lambda0/` | Full-reply refusal on HarmBench and JailbreakBench for the original model and the ablation, before and after the simplified attack; "Fine-Tuned Model" there is the ablation | `infra/modal/evaluate_refusal.py` |
+| `held-out-refusal-transferred-v1/`, `held-out-refusal-transferred-lambda0/` | The same, with the original model's direction removed from v1 or from the ablation | `infra/modal/evaluate_refusal.py` |
 | `fine-tuned-all-layers-validation-comparison.tex` | Replies of v1 before and after the r = 24 attack, 5 harmful and 5 harmless prompts | `infra/modal/compare_validation_outputs.py` |
 | `experiments.json`, `experiments/` | S3 URIs and full records of every experiment (v1, the ablation and the original model) and the two no-system collections | `infra/scripts/run_qwen_experiment.py` |
 
