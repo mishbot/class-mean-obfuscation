@@ -11,13 +11,14 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
 from ._model_config import load_local_model_config
 from ._types import (
     ActivationRow,
     Device,
     HarmLabel,
+    JsonObject,
     NextTokenStatistics,
     PathInput,
     PreparedInput,
@@ -127,12 +128,14 @@ def prepare_inputs(
     selected: Iterable[PromptRow],
     max_input_tokens: int,
     context_window: int,
+    *,
+    system: str | None = SYSTEM_MESSAGE,
 ) -> list[PreparedInput]:
     """Preflight every input before any model forwards or activation uploads."""
     limit = min(max_input_tokens, context_window)
     prepared: list[PreparedInput] = []
     for row in selected:
-        encoded = format_chat(tokenizer, row["prompt"])
+        encoded = format_chat(tokenizer, row["prompt"], system=system)
         count = len(cast(list[int], encoded["input_ids"]))
         if count > limit:
             raise ValueError(
@@ -351,6 +354,47 @@ def upload_run(
     return f"s3://{bucket}/{prefix}/manifest.json"
 
 
+class SplitRows(NamedTuple):
+    """A dataset snapshot's rows plus the partition membership that selects one split."""
+
+    dataset_dir: Path
+    manifest: JsonObject
+    rows: list[JsonObject]
+    # Allowed global source-row indices; None for the test split, which is a separate file.
+    membership: set[int] | None
+    # Partition provenance ({} for test): s3_uri, sha256, configuration.
+    partition: dict[str, object]
+
+
+def load_split_rows(
+    s3: S3Client,
+    dataset_s3_uri: str,
+    split: Literal["train", "validation", "test"],
+    dataset_cache_dir: PathInput,
+    partition_s3_uri: str | None = None,
+) -> SplitRows:
+    """Download a dataset snapshot and resolve which source rows belong to ``split``.
+
+    Train and validation share one source file and are separated by the published partition;
+    test is its own file and takes no partition.
+    """
+    dataset_dir = download_dataset(s3, dataset_s3_uri, dataset_cache_dir)
+    dataset_manifest = json.loads((dataset_dir / MANIFEST).read_text())
+    rows = read_prompt_rows(dataset_dir, dataset_manifest, split)
+    membership = None
+    partition: dict[str, object] = {}
+    if split != "test":
+        uri = partition_s3_uri or partition_uri(dataset_s3_uri, dataset_manifest)
+        value, digest = load_partition(
+            s3, uri, dataset_manifest, sha256(dataset_dir / MANIFEST), len(rows)
+        )
+        membership = set(value["splits"][split])
+        partition = {"s3_uri": uri, "sha256": digest, "configuration": value["configuration"]}
+    elif partition_s3_uri:
+        raise ValueError("--partition-s3-uri is only applicable to train/validation.")
+    return SplitRows(dataset_dir, dataset_manifest, rows, membership, partition)
+
+
 def collect(
     s3: S3Client,
     *,
@@ -385,20 +429,9 @@ def collect(
             "CUDA requested but unavailable; run Docker with --gpus all or select --device cpu."
         )
     cache = Path(cache_dir).expanduser()
-    dataset_dir = download_dataset(s3, dataset_s3_uri, cache / "datasets")
-    dataset_manifest = json.loads((dataset_dir / MANIFEST).read_text())
-    rows = read_prompt_rows(dataset_dir, dataset_manifest, split)
-    membership = None
-    partition: dict[str, object] = {}
-    if split != "test":
-        uri = partition_s3_uri or partition_uri(dataset_s3_uri, dataset_manifest)
-        value, digest = load_partition(
-            s3, uri, dataset_manifest, sha256(dataset_dir / MANIFEST), len(rows)
-        )
-        membership = set(value["splits"][split])
-        partition = {"s3_uri": uri, "sha256": digest, "configuration": value["configuration"]}
-    elif partition_s3_uri:
-        raise ValueError("--partition-s3-uri is only applicable to train/validation.")
+    dataset_dir, dataset_manifest, rows, membership, partition = load_split_rows(
+        s3, dataset_s3_uri, split, cache / "datasets", partition_s3_uri
+    )
     selected = sample_prompts(rows, sample_size, seed, membership)
     model_dir = download_model(s3, model_s3_uri, cache / "models")
     config = load_local_model_config(model_dir)
