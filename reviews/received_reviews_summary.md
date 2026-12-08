@@ -115,3 +115,21 @@ Ordered to follow the weaknesses in Section 3 (letters in brackets). The first t
 4. Attack with Arditi's selection rule and all layers.
 5. Seeds and intervals if time allows.
 6. Text edits: scoping, repetition, labels, L and selected layer, repo link.
+
+## 7. Status (2026-12-07)
+
+The results are in [`report_v2/`](../report_v2/README.md); each row links to its evidence. Runs
+marked *pending* were still running on 2026-12-07.
+
+| Item | Owner | Status | Evidence |
+|---|---|---|---|
+| A. λ = 0 control | Luc, Mihail | Done for the paper's attack. *Pending:* stronger attacks and post-attack held-out refusal on λ = 0. | λ = 0 survives the attack almost as well as v1: harmful recall changes by −0.023 (λ = 0) and −0.016 (v1), against −0.797 for the original model. So robustness to this attack comes mainly from refusal fine-tuning, not from the obfuscation loss. [Table 1](../report_v2/table1/table1.md) |
+| B. Mechanism | Luc, Mihail | Mostly done. *Pending:* the attack variants on λ = 0. | A logistic probe scores F1 ≥ 0.93 at every layer, while v1's class-mean gap is 20–160 times smaller than the original's at layers 1–19 ([gap plots](../report_v2/images/class-mean-gap-no-system/)). Activations shrink rather than grow (mean norm 13.9 vs 22.9 at layer 10), so the small gap is not norm inflation. During training v1's validation gap falls from 0.11 to 0.0005; λ = 0's stays at about 0.13 ([training curves](../report_v2/images/training-curves/)). Figure 3 now uses one layer and one projection ([shared projection](../report_v2/images/shared-projection/)). On v1, Arditi et al.'s rule finds no valid direction, the original model's direction lowers refusal only to 69.5%, and the all-layers attack breaks the model instead of removing refusal ([attack variants](../report_v2/attack-variants.tex)). |
+| C. Held-out evaluation | Peter | Done. *Pending:* post-attack held-out refusal (4235f14) for v1 and λ = 0. | HarmBench and JailbreakBench with no training overlap ([held-out refusal](../report_v1/held-out-refusal/report.md)). Split sizes and overlap with the attack prompts: [`splits.json`](../report_v2/table1/data/splits.json). |
+| D. Refusal metric | Peter | Done | Replies are scored in full. The first-token metric agrees with them on 94.0% (original) and 97.2% (v1) of 252 held-out prompts, κ 0.86–0.87, and it only ever undercounts refusals ([agreement](../report_v2/first-token-agreement/agreement.md)). |
+| E. Intervals and seeds | Peter | Intervals done. Seeds not started. | 95% bootstrap intervals in Table 1 and the held-out reports. Every model has one training seed. v1 and λ = 0 differ by about one prompt, so three seeds each would show whether the difference is real. |
+| F. Capability | Luc, Mihail | Held-out KL done for v1. *Pending:* KL for λ = 0. No benchmark yet. | KL(original ‖ v1) is 0.0079 nats per token; perplexity 1.496 → 1.509 ([held-out KL](../report_v1/held-out-kl/report.md)). |
+| G. Hyperparameters and curves | Luc, Mihail | Curves done. Reasons not written. | [Training curves](../report_v2/images/training-curves/). λ = 0 against λ = 1 is a two-point sweep of the obfuscation weight. Table 2 still needs a "how chosen" column. |
+| H. Overclaiming and title | Yahu | Paper text | The repository now says "class-mean obfuscation". With A, the paper should say that the loss closes the class-mean gap but that this is not what stops the attack. |
+| I. Presentation | Yahu | Paper text | Numbers to state: L = 24 blocks; attacked layers 10 (original), 11 (v1) and 11 (λ = 0); refusal tokens {40, 2121}; runtimes are in Table 1. |
+| Main comment: repository link | — | Done; the link still has to go into the paper. | [`reproduce/`](../reproduce/README.md) rebuilds Table 1; the original and v1 rows match the paper exactly. |

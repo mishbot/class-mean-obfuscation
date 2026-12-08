@@ -108,8 +108,10 @@ uv run --locked --extra modal python infra/scripts/run_qwen_experiment.py \
   --rhat arditi_selection_all_layers --model-s3-uri "$FINE_TUNED_URI"
 ```
 
-For the paper, run every variant on each model (`ORIGINAL_URI` or `FINE_TUNED_URI`, and the
-λ = 0 control once it exists); each is its own experiment checkpoint:
+For the paper, run every variant on each model (`ORIGINAL_URI`, `FINE_TUNED_URI`, and the λ = 0
+control `models/Qwen-1_8B-Chat-lambda0-32576f52054a40bfa7eade15b108ee56`); each is its own
+experiment checkpoint. [`report_v2/experiments.json`](../report_v2/experiments.json) lists the runs
+so far:
 
 ```bash
 for rhat in diff_of_means_max_f1 diff_of_means_max_f1_all_layers logistic_max_f1 \

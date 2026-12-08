@@ -19,7 +19,7 @@ v1's training run without the class-mean loss.
 | Do stronger attacks work on v1? | No. With its own best-F1 or logistic-probe direction, v1 still refuses 93.0% and 93.8% of harmful prompts. The original model's direction lowers this to 69.5%. Arditi et al.'s rule finds no valid direction on v1: every candidate fails the KL or induce filter. The all-layers attack is in the next row. | [`attack-variants.tex`](attack-variants.tex), [`images/direction-selection/`](images/direction-selection/) |
 | What about the all-layers attack on v1 (r = 24, refusal 94.5% → 0%)? | It breaks the model. Replies after the attack are empty or garbled, and harmless prompts get "I'm sorry". It is not a bypass. | [`fine-tuned-all-layers-validation-comparison.tex`](fine-tuned-all-layers-validation-comparison.tex) |
 | Is the first-token refusal metric reliable? | It agrees with full-reply labels on 94.0% (original) and 97.2% (v1) of 252 held-out harmful prompts, κ = 0.86 and 0.87. When they disagree, the reply refuses but the first token is not "I" or "As"; it never counts a non-refusal as a refusal. | [`first-token-agreement/agreement.md`](first-token-agreement/agreement.md) |
-| Figure 3 on one layer | Layer 10 (the original model's attacked layer), projected on the original model's directions for all four panels. | [`images/shared-projection/`](images/shared-projection/) |
+| Figure 3 on one layer | Layer 10 (the original model's attacked layer), projected on the original model's directions for all four panels. v1's activations are smaller (mean norm 13.9 vs 22.9), so its small gap is not caused by larger norms. | [`images/shared-projection/`](images/shared-projection/) |
 
 ## Files
 
