@@ -398,11 +398,12 @@ uv run --locked --extra modal modal run infra/modal/orthogonalize_model.py \
   --analysis-s3-uri s3://ANALYSES_BUCKET/runs/ACTIVATION_ID/ANALYSIS_ID
 ```
 
-`--analysis-s3-uri` is required and must name a completed analysis of the exact
-source model. The default direction is its `diff_of_means_max_f1`; use `--rhat`
-for another alias or exported name. The job reuses the prepared
-ECR runtime and source cache, with a T4 and 16 GiB host RAM by default. Rebuild
-and prepare the updated image before using this new library functionality.
+Pass exactly one direction source for the exact source model: `--analysis-s3-uri`
+(a completed analysis; the default direction is its `diff_of_means_max_f1`, and
+`--rhat` picks another alias or exported name) or `--selection-s3-uri` with an
+Arditi selector (see [direction selection](../direction_selection.md)). The job
+reuses the prepared ECR runtime and source cache, with a T4 and 16 GiB host RAM by
+default, and runs this checkout's library code on that image.
 
 The final URI points to a new snapshot in the source models bucket. Tied output
 heads are preserved by untying them before embedding projection. See

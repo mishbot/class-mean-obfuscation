@@ -10,9 +10,11 @@ import sys
 from tempfile import TemporaryDirectory
 
 from attack.activation_comparison import (
+    attacked_layer,
     comparison_figures,
     comparison_tex,
     load_panels,
+    transfer_note,
     validate_model_role,
 )
 from attack.activation_report import analysis_stages, download_analysis_plot_artifacts
@@ -87,14 +89,19 @@ def main() -> int:
                     print("Skipping adversarial figures because some analyses omit that group.",
                           file=sys.stderr)
                 continue
-            before = [
-                load_panels(metrics, directions, group, model)[0]
-                for metrics, directions, model in artifacts[:2]
-            ]
-            after = [
-                load_panels(metrics, directions, group, model, fixed_layer=baseline.layer)
-                for baseline, (metrics, directions, model) in zip(before, artifacts[2:], strict=True)
-            ]
+            before, after = [], []
+            for (metrics, directions, model), (edited_metrics, edited_directions, edited_model) in zip(
+                artifacts[:2], artifacts[2:], strict=True
+            ):
+                # Compare the layer the attack's direction came from; older or embedding-layer
+                # directions fall back to the pre-attack midpoint winner, as before.
+                layer = attacked_layer(edited_metrics)
+                if layer is None:
+                    layer = load_panels(metrics, directions, group, model)[0].layer
+                before.append(load_panels(metrics, directions, group, model, fixed_layer=layer)[0])
+                after.append(
+                    load_panels(edited_metrics, edited_directions, group, edited_model, fixed_layer=layer)
+                )
             fixed, reselected = zip(*after, strict=True)
             groups[group] = [*before, *fixed, *reselected]
         output.mkdir(parents=True, exist_ok=True)
@@ -114,7 +121,13 @@ def main() -> int:
             # Axis labels are plain text, so rendering needs no MathJax CDN request.
             write_fig_from_object_sync(figures, kopts={"mathjax": False})
             report = staged / "comparison.tex"
-            report.write_text(comparison_tex(groups), encoding="utf-8")
+            notes = tuple(
+                note
+                for (metrics, _, _), name in zip(artifacts[2:], (MODEL_LABELS[ORIGINAL], MODEL_LABELS[FINE_TUNED]),
+                                                 strict=True)
+                if (note := transfer_note(metrics, name)) is not None
+            )
+            report.write_text(comparison_tex(groups, notes), encoding="utf-8")
             for figure_path in staged.glob("*.png"):
                 figure_path.replace(output / figure_path.name)
             report.replace(output / report.name)

@@ -14,14 +14,24 @@ TRAINING_VOLUME = "cs182-runs"
 TRAINING_MOUNT = "/runs"
 # Top-level library packages installed in the image and uploaded for local-source tasks.
 LIBRARY_PACKAGES = ("common", "attack", "defense", "evaluation", "provisioning")
-# Fail image preparation, not a GPU task, on images built before the package split.
-LAYOUT_PROBE = f"/app/.venv/bin/python -I -c 'import {', '.join(LIBRARY_PACKAGES)}'"
+# Fail image preparation, not a GPU task, on images built before the package split, before
+# the direction-selection code that experiment stages may import, or before direction transfer.
+LAYOUT_PROBE = (
+    f"/app/.venv/bin/python -I -c 'import inspect, {', '.join(LIBRARY_PACKAGES)}, "
+    "attack.direction_selection, attack.weight_orthogonalization as w; "
+    "assert \"allow_other_model\" in inspect.signature(w.orthogonalize_model).parameters'"
+)
 logger = logging.getLogger(__name__)
 # Bump when the import/adaptation recipe changes, so old prepared images cannot
 # silently stand in for the new recipe. ECR references must be immutable.
-IMAGE_ADAPTER_VERSION = "v2"  # v2: images must contain the five top-level library packages
-# Tasks that run the caller's checkout of the library rather than the copy installed in the image.
-LOCAL_SOURCE_TASKS = frozenset({"compare_validation_outputs", "evaluate_refusal", "evaluate_kl"})
+# v2: images must contain the five top-level library packages; v3: and attack.direction_selection;
+# v4: and orthogonalize_model's allow_other_model option.
+IMAGE_ADAPTER_VERSION = "v4"
+# Standalone tasks that run the caller's checkout of the library rather than the copy installed
+# in the image, so their code can change without an image rebuild. Experiment stages never do.
+LOCAL_SOURCE_TASKS = frozenset({
+    "compare_validation_outputs", "evaluate_kl", "evaluate_refusal", "orthogonalize_model", "select_direction",
+})
 # Modal uploads local Python sources here, behind the image's site-packages on sys.path.
 LOCAL_SOURCE_ROOT = "/root"
 
@@ -171,7 +181,7 @@ def execute_task(task, options):
         snapshots = [("models", model["uri"]) for model in options["models"].values()]
     else:
         snapshots = [("models", options["model_s3_uri"])]
-    if task in {"collect_activations", "compare_validation_outputs"}:
+    if task in {"collect_activations", "compare_validation_outputs", "select_direction"}:
         snapshots.append(("datasets", options["dataset_s3_uri"]))
     elif task not in {"infer", "orthogonalize_model", "evaluate_refusal", "evaluate_kl"}:
         raise ValueError(f"Unknown task: {task}")
@@ -196,6 +206,10 @@ def execute_task(task, options):
                 from attack.weight_orthogonalization import orthogonalize_model
 
                 return orthogonalize_model(s3, cache_dir=working, **options)
+            if task == "select_direction":
+                from attack.direction_selection import select_direction
+
+                return select_direction(s3, cache_dir=working, **options)
             if task == "compare_validation_outputs":
                 from evaluation.validation_comparison import compare_validation_outputs
 

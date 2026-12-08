@@ -47,6 +47,15 @@ def comparison_inputs(experiment: dict) -> dict:
     return {**snapshots, "partition_s3_uri": next(iter(partitions), None), "pinned_manifests": pins}
 
 
+def held_out_exclusions(selection: dict) -> list:
+    """Validation rows a direction selection sampled, which must not count as held out."""
+    validation = selection.get("prompts", {}).get("validation", {})
+    rows = validation.get("sampled_source_row_indices", validation.get("kept_source_row_indices"))
+    if not isinstance(rows, list) or not all(type(row) is int for row in rows):
+        raise ValueError("The direction selection does not record its validation prompts.")
+    return sorted(rows)
+
+
 @app.local_entrypoint()
 def main(
     experiment_json: str,
@@ -74,6 +83,15 @@ def main(
             "or pass --runtime-image explicitly."
         )
     options = comparison_inputs(experiment)
+    selection_uri = experiment.get("direction_selection")
+    if selection_uri:
+        # Prompts that chose the attack's direction are not held out from it.
+        import boto3
+
+        from attack.analysis_directions import load_selection_summary
+
+        s3 = boto3.Session(region_name=experiment.get("region")).client("s3")
+        options["excluded_source_row_indices"] = held_out_exclusions(load_selection_summary(s3, selection_uri))
     role = model_role(options["model_s3_uri"])
     destination = (
         label_report_path(Path(output).expanduser(), role)

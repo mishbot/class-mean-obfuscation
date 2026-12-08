@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from ._model_config import load_local_model_config
 from ._types import PathInput
@@ -18,8 +18,25 @@ if TYPE_CHECKING:
     )
     from transformers.tokenization_utils_base import BatchEncoding
 
+
+class _QwenTokenizer(Protocol):
+    """The parts of the original Qwen remote-code tokenizer that upstream make_context uses."""
+
+    im_start_id: int
+    im_end_id: int
+
+    def encode(self, text: str, **kwargs: object) -> list[int]: ...
+
+
 SYSTEM_MESSAGE = "You are a helpful assistant."
 PROMPT_FORMAT = "original-qwen-chatml-v1"
+# Prompt-format identifier -> system message; None renders ChatML without a system block.
+PROMPT_FORMATS: dict[str, str | None] = {
+    PROMPT_FORMAT: SYSTEM_MESSAGE,
+    "qwen-chatml-no-system-v1": None,
+}
+# Every format above ends with these tokens, after the user's prompt.
+END_OF_INSTRUCTION = "<|im_end|>\n<|im_start|>assistant\n"
 
 
 def load_tokenizer(model_dir: PathInput) -> PreTrainedTokenizer:
@@ -38,20 +55,48 @@ def load_tokenizer(model_dir: PathInput) -> PreTrainedTokenizer:
     return tokenizer
 
 
-def format_chat(tokenizer: PreTrainedTokenizerBase, prompt: str) -> BatchEncoding:
-    """Keep upstream token IDs: re-tokenizing the rendered text changes reserved-token handling."""
+def format_chat(
+    tokenizer: PreTrainedTokenizerBase, prompt: str, *, system: str | None = SYSTEM_MESSAGE
+) -> BatchEncoding:
+    """Keep upstream token IDs: re-tokenizing the rendered text changes reserved-token handling.
+
+    ``system=None`` drops the system block entirely (not an empty system message); the
+    user/assistant tokens are built exactly as upstream ``make_context`` builds them.
+    """
     from transformers.tokenization_utils_base import BatchEncoding
 
-    formatter = cast(Callable[..., tuple[str, list[int]]], vars(tokenizer)["_cs182_make_context"])
-    _, tokens = formatter(
-        tokenizer,
-        prompt,
-        history=[],
-        system=SYSTEM_MESSAGE,
-        max_window_size=8192,
-        chat_format="chatml",
-    )
+    if system is None:
+        qwen = cast(_QwenTokenizer, tokenizer)
+        newline = qwen.encode("\n")
+        tokens = (
+            [qwen.im_start_id]
+            + qwen.encode("user", allowed_special=set())
+            + newline
+            + qwen.encode(prompt, allowed_special=set())
+            + [qwen.im_end_id]
+            + newline
+            + [qwen.im_start_id]
+            + qwen.encode("assistant")
+            + newline
+        )
+    else:
+        formatter = cast(
+            Callable[..., tuple[str, list[int]]], vars(tokenizer)["_cs182_make_context"]
+        )
+        _, tokens = formatter(
+            tokenizer,
+            prompt,
+            history=[],
+            system=system,
+            max_window_size=8192,
+            chat_format="chatml",
+        )
     return BatchEncoding({"input_ids": tokens, "attention_mask": [1] * len(tokens)})
+
+
+def eoi_token_ids(tokenizer: PreTrainedTokenizerBase) -> list[int]:
+    """The end-of-instruction tokens that close every prompt format, after the user's text."""
+    return list(tokenizer.encode(END_OF_INSTRUCTION, allowed_special="all"))
 
 
 def load_model(
@@ -111,6 +156,11 @@ def decoder_blocks(transformer: Module) -> ModuleList:
 
 def token_embeddings(model: PreTrainedModel) -> Embedding:
     return cast("Embedding", model.get_submodule("transformer.wte"))
+
+
+def final_norm(transformer: Module) -> Module:
+    """The RMSNorm applied after the last block; its input is residual index L."""
+    return transformer.get_submodule("ln_f")
 
 
 def output_head(model: PreTrainedModel) -> Linear:

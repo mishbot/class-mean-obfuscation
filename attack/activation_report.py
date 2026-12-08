@@ -71,6 +71,17 @@ def _group_summary(analysis: ActivationAnalysis) -> JsonObject:
                 "block_input_limit_exclusive": midpoint_block_input_limit(len(analysis.layers)),
             },
             "zero_division": 0,
+            "class_mean_gap": {
+                "definition": (
+                    "||mu_harmful - mu_harmless||^2 divided by the class-balanced mean of ||h||^2: "
+                    "the term of the defense's obfuscation loss (Eq. 5) for one layer and position"
+                ),
+                "position": (
+                    "last prompt token only; the defense averages this term over the 5 "
+                    "end-of-instruction tokens"
+                ),
+                "prompt_format": analysis.manifest.get("model_execution", {}).get("prompt_format"),
+            },
             "refusal_regression": {
                 "model": "Ridge",
                 "alpha": 1.0,
@@ -100,6 +111,13 @@ def _group_summary(analysis: ActivationAnalysis) -> JsonObject:
                 "difference_norm": float(
                     (layer.projection.difference @ layer.projection.difference) ** 0.5
                 ),
+                "class_mean_gap": layer.projection.statistics.gap,
+                "activation_norm": {
+                    "mean": layer.projection.statistics.mean_norm,
+                    "rms": layer.projection.statistics.mean_squared_norm**0.5,
+                    "harmful_mean": layer.projection.statistics.harmful_mean_norm,
+                    "harmless_mean": layer.projection.statistics.harmless_mean_norm,
+                },
                 "residual_pc1_explained_variance_ratio": layer.projection.residual_explained_variance_ratio,
                 "notes": [*layer.projection.notes, *layer.notes],
             }
@@ -149,6 +167,46 @@ def _metric_figure(analysis: ActivationAnalysis) -> Figure:
         template="plotly_white",
         height=480,
     )
+    return figure
+
+
+def _gap_figure(analysis: ActivationAnalysis) -> Figure:
+    """Eq. 5's class-mean gap (log scale) beside the activation size it is normalized by."""
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    layers = [layer.layer for layer in analysis.layers]
+    figure = make_subplots(specs=[[{"secondary_y": True}]])
+    figure.add_trace(
+        go.Scatter(
+            x=layers,
+            y=[layer.projection.statistics.gap for layer in analysis.layers],
+            name="Class-mean gap (Eq. 5)",
+            mode="lines+markers",
+            line={"color": "#dc2626"},
+        ),
+        secondary_y=False,
+    )
+    figure.add_trace(
+        go.Scatter(
+            x=layers,
+            y=[layer.projection.statistics.mean_squared_norm**0.5 for layer in analysis.layers],
+            name="RMS activation norm",
+            mode="lines+markers",
+            line={"color": "#475569", "dash": "dot"},
+        ),
+        secondary_y=True,
+    )
+    figure.update_layout(
+        title="Class-mean gap and activation size by layer",
+        xaxis_title="Decoder layer (zero-based)",
+        template="plotly_white",
+        height=420,
+    )
+    figure.update_yaxes(
+        title_text="||mu_h - mu_u||^2 / mean ||h||^2", type="log", secondary_y=False
+    )
+    figure.update_yaxes(title_text="RMS ||h||", secondary_y=True)
     return figure
 
 
@@ -575,6 +633,20 @@ Refusal as a harmful-input detector uses the strict threshold &gt; 0. Harmful is
             )
         )
         parts.append(
+            "<h3>Class-mean gap and activation size</h3><p>The term of the defense's obfuscation "
+            "loss (Eq. 5) at the last prompt token: the squared norm of the harmful-minus-harmless "
+            "mean difference divided by the class-balanced mean squared activation norm, with "
+            f"prompt format {escape(str(info['evaluation']['class_mean_gap']['prompt_format']))}. "
+            "The defense averages this term over the 5 end-of-instruction tokens and its own "
+            "training template, so compare it across analyses, not with training logs. A small gap "
+            "with high out-of-fold probe F1 means the classes stay linearly separable.</p>"
+        )
+        parts.append(
+            _gap_figure(group).to_html(
+                full_html=False, include_plotlyjs=False, div_id=f"{group.group}-class-mean-gap"
+            )
+        )
+        parts.append(
             "<h3>Layer projections</h3><p>Horizontal: normalized harmful-minus-harmless mean direction, centered at the midpoint. "
             "Vertical: PC1 of centered activations after removing that direction. Geometry uses this subgroup's full sample; "
             "evaluation fits each fold separately. Both plot sets share coordinates. Hover for source rows and refusal metrics.</p>"
@@ -673,6 +745,17 @@ def write_analysis_report(
                             bool(np.linalg.norm(layer.projection.difference))
                             for layer in group.layers
                         ]
+                    ),
+                    "class_mean_gap": np.array(
+                        [
+                            np.nan
+                            if layer.projection.statistics.gap is None
+                            else layer.projection.statistics.gap
+                            for layer in group.layers
+                        ]
+                    ),
+                    "mean_squared_norm": np.array(
+                        [layer.projection.statistics.mean_squared_norm for layer in group.layers]
                     ),
                 }.items()
             }

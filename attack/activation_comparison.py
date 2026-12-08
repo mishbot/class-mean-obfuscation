@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING
 
 from common._types import JsonObject
 from common.model_artifacts import parse_s3_uri
-from common.report_paths import MODEL_LABELS, MODEL_ROLES, ModelRole, model_role
+from common.report_paths import (
+    MODEL_LABELS,
+    MODEL_ROLES,
+    ModelRole,
+    direction_source_label,
+    model_role,
+)
 
 if TYPE_CHECKING:
     import numpy as np
@@ -17,7 +23,11 @@ if TYPE_CHECKING:
 
 MODEL_NAMES = tuple(MODEL_LABELS[role] for role in MODEL_ROLES)
 MODEL_STATES = ("Before attack", "After attack")
-LAYER_STAGES = ("Before attack (selected)", "After attack (same)", "After attack (reselected)")
+LAYER_STAGES = (
+    "Before attack (attacked layer)",
+    "After attack (attacked layer)",
+    "After attack (reselected)",
+)
 FIGURE_NAMES = ("scatter_by_class", "scatter_by_refusal_metric", "refusal_histogram")
 CLASSES = (
     (True, "Harmful", "#dc2626", "triangle-up"),
@@ -34,6 +44,37 @@ def validate_model_role(uri: str, *, expected: ModelRole) -> None:
         raise ValueError(f"{label} checkpoint has an invalid original_model: {error}") from error
     if actual != expected:
         raise ValueError(f"{label} checkpoint original_model is classified as {actual}: {uri}")
+
+
+def _attacked_direction(metrics: JsonObject) -> JsonObject:
+    """Direction provenance of the orthogonalized model a post-attack analysis was run on."""
+    manifest = metrics.get("source_manifest", {}).get("model", {}).get("manifest", {})
+    direction = manifest.get("direction") if isinstance(manifest, dict) else None
+    return direction if isinstance(direction, dict) else {}
+
+
+def attacked_layer(metrics: JsonObject) -> int | None:
+    """Analysis layer of the direction removed from the model this analysis was run on.
+
+    A post-attack analysis carries the orthogonalized model's manifest, whose direction
+    provenance records ``analysis_layer`` (a block output; None for an embedding direction) or,
+    in models from before that field existed, ``layer``. Returns None when neither applies.
+    """
+    direction = _attacked_direction(metrics)
+    layer = direction["analysis_layer"] if "analysis_layer" in direction else direction.get("layer")
+    return layer if type(layer) is int else None
+
+
+def transfer_note(metrics: JsonObject, model_name: str) -> str | None:
+    """A report sentence for a post-attack analysis whose direction came from another model."""
+    source = direction_source_label(_attacked_direction(metrics))
+    if source is None:
+        return None
+    return (
+        f"The attack on the {model_name} removed a direction estimated on the {source}, "
+        f"so the attacked layer of the {model_name} is that direction's layer. Its horizontal "
+        f"axes still use the {model_name}'s own harmful-minus-harmless mean direction."
+    )
 
 
 @dataclass(frozen=True)
@@ -215,8 +256,11 @@ def comparison_figures(panels: list[Panel]) -> dict[str, Figure]:
     return figures
 
 
-def comparison_tex(groups: dict[str, list[Panel]]) -> str:
-    """Compose a standalone report with two tables and three figures per group."""
+def comparison_tex(groups: dict[str, list[Panel]], notes: tuple[str, ...] = ()) -> str:
+    """Compose a standalone report with two tables and three figures per group.
+
+    ``notes`` are sentences added to the introduction, such as ``transfer_note`` results.
+    """
     document = [
         rf"""\documentclass[11pt]{{article}}
 \usepackage[margin=0.85in]{{geometry}}
@@ -227,9 +271,10 @@ def comparison_tex(groups: dict[str, list[Panel]]) -> str:
 The left column shows the {MODEL_NAMES[0]} and the right column shows the
 {MODEL_NAMES[1]}. The attack is weight orthogonalization, following
 the intervention described by \cite[Sec.~4.1]{{arditi2024}}.
-Each scatterplot compares the selected layer before the attack, the same layer
+Each scatterplot compares the layer whose direction the attack removed, before and
 after the attack, and the layer reselected after the attack. The refusal
 histograms show one panel per model before and after the attack.""",
+        *notes,
     ]
     projection = (
         r"Each point is a decoder activation at the final token of the formatted input prompt. "
@@ -239,8 +284,10 @@ histograms show one panel per model before and after the attack.""",
         r"The vertical axis projects the centered activation onto the first principal component "
         r"of the residual after removing its component along that direction. Residual PCA and "
         r"ranking layers by cross-validated midpoint-classifier F1 are choices of this project. "
-        r"Each model selects its best layer before and after the attack, using the earliest "
-        r"layer on ties. The middle row holds the layer index fixed and refits the projection "
+        r"The top two rows show the analysis layer of the direction the attack removed (its "
+        r"residual index minus one, at the last prompt token), before and after the attack; for "
+        r"the default rule this is the best midpoint-F1 layer, earliest on ties. The bottom row "
+        r"reselects the best midpoint-F1 layer after the attack. The middle row refits the projection "
         r"using post-attack activations. All panels use axes fitted to the displayed snapshot and layer. "
         r"The common axis limits make the scales comparable across panels."
     )

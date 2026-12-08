@@ -15,3 +15,21 @@ membership, and pooled balanced sampling. We do not reproduce the upstream
 
 Source datasets retain the terms and attribution of their original publishers.
 The upstream code license is not a blanket license for the source datasets.
+
+Direction selection adaptations
+
+Source: andyrdt/refusal_direction, pipeline/submodules/select_direction.py,
+pipeline/submodules/generate_directions.py and pipeline/utils/hook_utils.py
+Revision: 9d852fae1a9121c78b29142de733cb1340770cc3
+https://github.com/andyrdt/refusal_direction/tree/9d852fae1a9121c78b29142de733cb1340770cc3/pipeline
+Authors: Andy Arditi and the refusal_direction contributors
+Upstream code license: Apache License 2.0 (see LICENSE).
+
+attack/direction_selection.py and common/interventions.py reimplement the
+candidate generation, refusal score, directional ablation, activation
+addition, KL divergence, filters and choice of the reference. Modified
+behavior includes right padding, ablation applied to the outputs of the token
+embedding and every residual writer (the modules weight orthogonalization
+edits), an optional candidate at the input of the final norm, an optional
+"all layers" rule without layer pruning, zero-direction candidates rejected
+without scoring, and selections published as checksummed S3 artifacts.

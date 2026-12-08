@@ -9,7 +9,7 @@ import uuid
 
 from common.model_artifacts import MANIFEST, parse_s3_uri, validate_manifest
 
-STAGES = ("seed_model", "partition", "original_activations", "original_analysis",
+STAGES = ("seed_model", "partition", "original_activations", "original_analysis", "direction_selection",
           "orthogonalized_model", "orthogonalized_activations", "orthogonalized_analysis")
 
 
@@ -126,20 +126,34 @@ def analysis(s3, uri, pins=None):
     return value, digest
 
 
+def selection(s3, uri, pins=None):
+    from attack.analysis_directions import SELECTION_ARTIFACTS, _artifacts
+
+    value, digest = document(s3, uri, pins)
+    if value.get("kind") != "direction_selection":
+        raise ValueError("Not a direction selection manifest")
+    bucket, key = parse_s3_uri(uri)
+    prefix = key.rsplit("/", 1)[0]
+    artifacts = _artifacts(value, prefix, kind="selection", names=SELECTION_ARTIFACTS,
+                           required=SELECTION_ARTIFACTS)
+    check_sizes(s3, bucket, prefix, artifacts.values())
+    return value, digest
+
+
 def prepare_request(s3, task, options, runtime_image, pins):
     """Pin metadata and resolve implicit partition selection before submission."""
     from common.dataset_partition import load_partition, partition_uri
 
     options = dict(options)
     inputs = {}
-    if task in {"collect_activations", "orthogonalize_model"}:
+    if task in {"collect_activations", "orthogonalize_model", "select_direction"}:
         uri = options["model_s3_uri"]
         _, inputs[uri + "/" + MANIFEST] = snapshot(s3, uri, pins=pins)
-    if task in {"collect_activations", "partition_dataset"}:
+    if task in {"collect_activations", "partition_dataset", "select_direction"}:
         uri = options["dataset_s3_uri"]
         dataset, digest = snapshot(s3, uri, dataset=True, pins=pins)
         inputs[uri + "/" + MANIFEST] = digest
-        if task == "collect_activations":
+        if task in {"collect_activations", "select_direction"}:
             partition = options.get("partition_s3_uri") or partition_uri(uri, dataset)
             value, partition_sha = document(s3, partition, pins)
             load_partition(s3, partition, dataset, digest, value.get("row_count", 0))
@@ -148,7 +162,10 @@ def prepare_request(s3, task, options, runtime_image, pins):
     if task == "analysis":
         uri = options["run_s3_uri"]
         _, inputs[uri] = activation(s3, uri, pins)
-    if task == "orthogonalize_model":
+    if task == "orthogonalize_model" and options.get("selection_s3_uri"):
+        uri = options["selection_s3_uri"]
+        _, inputs[uri] = selection(s3, uri, pins)
+    elif task == "orthogonalize_model":
         uri = options["analysis_s3_uri"].rstrip("/") + "/report.html"
         _, digest = analysis(s3, uri, pins)
         inputs[uri.rsplit("/", 1)[0] + "/manifest.json"] = digest
@@ -187,17 +204,38 @@ def validate_result(s3, request, uri):
                 or value.get("source_manifest_sha256") != inputs[options["run_s3_uri"]]
                 or any(value.get(key) != options[key] for key in ("folds", "seed", "include_adversarial"))):
             raise ValueError("Analysis source or settings differ")
+    elif task == "select_direction":
+        from attack.direction_selection import SELECTION_SETTINGS
+
+        value, _ = selection(s3, uri)
+        model, dataset = value.get("model", {}), value.get("dataset", {})
+        partition = options["partition_s3_uri"]
+        if (model.get("s3_uri") != options["model_s3_uri"]
+                or model.get("manifest_sha256") != inputs[options["model_s3_uri"] + "/" + MANIFEST]
+                or dataset.get("s3_uri") != options["dataset_s3_uri"]
+                or dataset.get("manifest_sha256") != inputs[options["dataset_s3_uri"] + "/" + MANIFEST]
+                or dataset.get("partition", {}).get("s3_uri") != partition
+                or dataset.get("partition", {}).get("sha256") != inputs[partition]
+                or any(value.get("settings", {}).get(key) != options[key] for key in SELECTION_SETTINGS)):
+            raise ValueError("Direction selection provenance or settings differ")
     elif task in {"orthogonalize_model", "seed_model"}:
         value, _ = snapshot(s3, uri)
         if task == "orthogonalize_model":
             source = options["model_s3_uri"]
-            analysis_uri = options["analysis_s3_uri"].rstrip("/") + "/manifest.json"
+            direction = value.get("direction", {})
+            if options.get("selection_s3_uri"):
+                selection_uri = options["selection_s3_uri"]
+                source_matches = (direction.get("selection_manifest_uri") == selection_uri
+                                  and direction.get("selection_manifest_sha256") == inputs[selection_uri])
+            else:
+                analysis_uri = options["analysis_s3_uri"].rstrip("/") + "/manifest.json"
+                source_matches = (direction.get("analysis_manifest_uri") == analysis_uri
+                                  and direction.get("analysis_manifest_sha256") == inputs[analysis_uri])
             if (value.get("artifact_kind") != "orthogonalized_model"
                     or value.get("source_model", {}).get("s3_uri") != source
                     or value["source_model"].get("manifest_sha256") != inputs[source + "/" + MANIFEST]
-                    or value.get("direction", {}).get("analysis_manifest_uri") != analysis_uri
-                    or value["direction"].get("analysis_manifest_sha256") != inputs[analysis_uri]
-                    or value["direction"].get("selector") != options["rhat"]):
+                    or not source_matches
+                    or direction.get("selector") != options["rhat"]):
                 raise ValueError("Orthogonalized model provenance differs")
         else:
             from common.model_artifacts import MODEL_ID

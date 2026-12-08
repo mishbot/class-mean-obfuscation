@@ -89,9 +89,42 @@ class ActivationComparisonTest(unittest.TestCase):
             self.assertEqual(len(figure.layout.shapes), 6)
             self.assertEqual([trace.x[0] for trace in figure.data[::2]], [0, 11, 100, 111, 102, 111])
         self.assertEqual(len(figures[2].layout.annotations), 4)
-        self.assertIn("Original Model & After attack (same) & 0 & N/A & N/A & N/A", tex)
+        self.assertIn("Original Model & After attack (attacked layer) & 0 & N/A & N/A & N/A", tex)
         self.assertIn("Original Model & After attack (reselected) & 2 & 0.910 & 0.920 & 0.915", tex)
-        self.assertIn("Fine-Tuned Model & After attack (same) & 1 & 0.950 & 0.950 & 0.950", tex)
+        self.assertIn("Fine-Tuned Model & After attack (attacked layer) & 1 & 0.950 & 0.950 & 0.950", tex)
         self.assertEqual(tex.count(" & 0.515 "), 4)
         self.assertEqual(tex.count(" & 0.915 "), 3)
         self.assertEqual(tex.count(" & 0.950 " + r"\\"), 2)
+
+
+class AttackedLayerTest(unittest.TestCase):
+    def test_reads_direction_provenance_with_fallbacks(self):
+        from attack.activation_comparison import attacked_layer
+
+        def metrics(direction):
+            return {"source_manifest": {"model": {"manifest": {"direction": direction}}}}
+
+        self.assertEqual(attacked_layer(metrics({"analysis_layer": 23, "layer": 23, "residual_index": 24})), 23)
+        self.assertEqual(attacked_layer(metrics({"layer": 11})), 11)  # models from before analysis_layer
+        self.assertIsNone(attacked_layer(metrics({"analysis_layer": None, "layer": None, "residual_index": 0})))
+        self.assertIsNone(attacked_layer({"source_manifest": {"model": {"manifest": {}}}}))
+        self.assertIsNone(attacked_layer({}))
+
+    def test_transferred_directions_add_a_report_note(self):
+        from attack.activation_comparison import comparison_tex, transfer_note
+
+        def metrics(direction):
+            return {"source_manifest": {"model": {"manifest": {"direction": direction}}}}
+
+        own = metrics({"analysis_layer": 12, "transferred": False})
+        self.assertIsNone(transfer_note(own, "Fine-Tuned Model"))
+        self.assertIsNone(transfer_note({}, "Fine-Tuned Model"))
+        transferred = metrics({"analysis_layer": 12, "transferred": True,
+                               "direction_model": {"s3_uri": "s3://m/models/Qwen-1_8B-Chat/rev"}})
+        note = transfer_note(transferred, "Fine-Tuned Model")
+        self.assertIn("estimated on the Original Model", note)
+        self.assertIn(note, comparison_tex({}, (note,)))
+
+
+if __name__ == "__main__":
+    unittest.main()

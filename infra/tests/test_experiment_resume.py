@@ -236,6 +236,74 @@ class ArtifactValidationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Upstream manifest changed"):
             self.validate()
 
+    def publish_selection(self, **settings):
+        prefix = "runs/selections/model/selection"
+        entries = []
+        for name in ("selection.json", "directions.npz", "report.html"):
+            body = name.encode()
+            self.s3.objects["analyses", f"{prefix}/{name}"] = body
+            entries.append(dict(key=f"{prefix}/{name}", size=len(body), sha256=hashlib.sha256(body).hexdigest()))
+        values = {**dict(sample_size=10, validation_sample_size=64, seed=0, batch_size=32, max_input_tokens=2048,
+                         include_final_residual=True, prompt_format="original-qwen-chatml-v1"), **settings}
+        manifest = dict(schema_version=1, status="complete", kind="direction_selection", selection_id="selection",
+                        artifacts=entries, settings=values,
+                        model=dict(s3_uri="s3://models/model",
+                                   manifest_sha256=self.inputs["s3://models/model/artifact-manifest.json"]),
+                        dataset=dict(s3_uri="s3://datasets/data",
+                                     manifest_sha256=self.inputs["s3://datasets/data/artifact-manifest.json"],
+                                     partition=dict(s3_uri="s3://datasets/partition.json",
+                                                    sha256=self.inputs["s3://datasets/partition.json"])))
+        uri = f"s3://analyses/{prefix}/manifest.json"
+        state.put_json(self.s3, uri, manifest)
+        return uri
+
+    def test_selection_is_bound_to_model_dataset_partition_and_settings(self):
+        options = dict(model_s3_uri="s3://models/model", dataset_s3_uri="s3://datasets/data",
+                       partition_s3_uri="s3://datasets/partition.json", output_s3_uri="s3://analyses/runs",
+                       sample_size=10, validation_sample_size=64, seed=0, batch_size=32, max_input_tokens=2048,
+                       include_final_residual=True, prompt_format="original-qwen-chatml-v1", device="auto")
+        request = dict(task="select_direction", options=options, inputs=self.inputs)
+        uri = self.publish_selection()
+        self.assertEqual(state.validate_result(self.s3, request, uri), uri)
+        self.assertEqual(state.result_manifest(request, uri), uri)
+        for key, wrong in [("seed", 1), ("include_final_residual", False), ("prompt_format", "qwen-chatml-no-system-v1")]:
+            with self.subTest(key=key):
+                self.publish_selection(**{key: wrong})
+                with self.assertRaisesRegex(ValueError, "selection provenance or settings differ"):
+                    state.validate_result(self.s3, request, uri)
+        self.publish_selection()
+        self.s3.objects.pop(("analyses", "runs/selections/model/selection/report.html"))
+        with self.assertRaises(self.s3.exceptions.NoSuchKey):
+            state.validate_result(self.s3, request, uri)
+
+    def test_attack_from_a_selection_must_record_that_exact_selection(self):
+        selection_uri = self.publish_selection()
+        inputs = {**self.inputs, selection_uri: state.document(self.s3, selection_uri)[1]}
+        options = dict(model_s3_uri="s3://models/model", selection_s3_uri=selection_uri,
+                       rhat="arditi_selection", device="auto")
+        files = {name: name.encode() for name in ("config.json", "tokenizer_config.json", "qwen.tiktoken",
+                                                  "configuration_qwen.py", "modeling_qwen.py",
+                                                  "tokenization_qwen.py", "model.safetensors")}
+        for name, body in files.items():
+            self.s3.objects["models", f"edited/{name}"] = body
+        manifest = dict(
+            schema_version=1, model_format="legacy_qwen", artifact_kind="orthogonalized_model",
+            files=[dict(path=name, size=len(body), sha256=hashlib.sha256(body).hexdigest())
+                   for name, body in files.items()],
+            source_model=dict(s3_uri="s3://models/model",
+                              manifest_sha256=inputs["s3://models/model/artifact-manifest.json"]),
+            direction=dict(selection_manifest_uri=selection_uri, selection_manifest_sha256=inputs[selection_uri],
+                           selector="arditi_selection"))
+        state.put_json(self.s3, "s3://models/edited/artifact-manifest.json", manifest)
+        request = dict(task="orthogonalize_model", options=options, inputs=inputs)
+        self.assertEqual(state.validate_result(self.s3, request, "s3://models/edited"), "s3://models/edited")
+        for change in (dict(selector="arditi_selection_all_layers"), dict(selection_manifest_sha256="0" * 64)):
+            with self.subTest(change=change):
+                state.put_json(self.s3, "s3://models/edited/artifact-manifest.json",
+                               {**manifest, "direction": {**manifest["direction"], **change}})
+                with self.assertRaisesRegex(ValueError, "Orthogonalized model provenance differs"):
+                    state.validate_result(self.s3, request, "s3://models/edited")
+
     def test_pinned_document_cannot_silently_change(self):
         pins = {}
         uri = "s3://datasets/partition.json"
@@ -267,6 +335,9 @@ class CheckpointTest(unittest.TestCase):
             output = ""
             if "get-caller-identity" in command:
                 output = '{"Account": "123456789012"}'
+            elif "head-object" in command:
+                found = command[command.index("--bucket") + 1] != "missing"
+                return subprocess.CompletedProcess(command, 0 if found else 255, stdout="")
             elif "infra/scripts/discover_modal.py" in command:
                 model = command[command.index("--model-s3-uri") + 1] if "--model-s3-uri" in command else "s3://models/original"
                 output = f"image:pinned\t{model}\ts3://datasets/original\ts3://activations/runs\ts3://analyses/runs\ts3://stats/runs\n"
@@ -274,7 +345,9 @@ class CheckpointTest(unittest.TestCase):
                 name = command[command.index("--stage") + 1]
                 if name == fail_stage:
                     raise subprocess.CalledProcessError(1, command)
-                if "activations" in name:
+                if name == "direction_selection":
+                    output = "s3://analyses/runs/selections/model/selection/manifest.json\n"
+                elif "activations" in name:
                     output = f"s3://activations/runs/{name}/manifest.json\n"
                 elif "analysis" in name:
                     output = f"s3://analyses/runs/{name}/analysis/report.html\n"
@@ -340,6 +413,105 @@ class CheckpointTest(unittest.TestCase):
             state.atomic_save(path, saved)
             self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute([])), 0)
             self.assertEqual(json.loads(path.read_text())["original_model"], saved["original_model"])
+
+    def test_default_direction_keeps_the_original_orthogonalization_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            self.assertEqual(self.invoke(["--results-file", str(path)], self.fake_execute([])), 0)
+            saved = json.loads(path.read_text())
+            # Byte-identical options keep request fingerprints of existing checkpoints unchanged.
+            self.assertEqual(saved["stages"]["orthogonalized_model"]["options"], {
+                "model_s3_uri": "s3://models/original",
+                "analysis_s3_uri": "s3://analyses/runs/original_analysis/analysis",
+                "rhat": "diff_of_means_max_f1", "device": "auto"})
+            self.assertEqual((saved["rhat"], saved["configuration"]["rhat"]),
+                             ("diff_of_means_max_f1", "diff_of_means_max_f1"))
+            saved["configuration"].pop("rhat")
+            state.atomic_save(path, saved)
+            self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute([])), 0)
+            self.assertEqual(json.loads(path.read_text())["stages"]["orthogonalized_model"]["options"]["rhat"],
+                             "diff_of_means_max_f1")
+
+    def test_selected_direction_is_saved_and_cannot_change_on_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            self.assertEqual(self.invoke(["--results-file", str(path), "--rhat", "diff_of_means_max_f1_all_layers"],
+                                         self.fake_execute([])), 0)
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["stages"]["orthogonalized_model"]["options"]["rhat"],
+                             "diff_of_means_max_f1_all_layers")
+            self.assertEqual(saved["configuration"]["rhat"], "diff_of_means_max_f1_all_layers")
+            original = path.read_bytes()
+            execute = Mock()
+            with self.assertRaises(SystemExit):
+                self.invoke(["--resume", str(path), "--rhat", "diff_of_means_max_f1"], execute)
+            execute.assert_not_called()
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute([])), 0)
+            with self.assertRaises(SystemExit):
+                self.invoke(["--results-file", str(Path(directory) / "other.json"), "--rhat", "not_a_selector"],
+                            Mock())
+
+    def test_probe_direction_attack_reuses_the_analysis_without_a_selection_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            commands = []
+            self.assertEqual(self.invoke(["--results-file", str(path), "--rhat", "logistic_max_f1"],
+                                         self.fake_execute(commands)), 0)
+            stages = [command[command.index("--stage") + 1] for command, _ in commands if "--stage" in command]
+            self.assertNotIn("direction_selection", stages)
+            self.assertEqual(json.loads(path.read_text())["stages"]["orthogonalized_model"]["options"], {
+                "model_s3_uri": "s3://models/original",
+                "analysis_s3_uri": "s3://analyses/runs/original_analysis/analysis",
+                "rhat": "logistic_max_f1", "device": "auto"})
+
+    def test_direction_can_come_from_another_experiments_analysis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            other = "s3://analyses/runs/original-run/original-analysis"
+            commands = []
+            self.assertEqual(self.invoke(["--results-file", str(path), "--model-s3-uri", "s3://models/finetuned",
+                                          "--direction-analysis-s3-uri", other + "/report.html"],
+                                         self.fake_execute(commands)), 0)
+            checks = [command for command, _ in commands if "head-object" in command]
+            self.assertEqual(checks[0][-1], "runs/original-run/original-analysis/manifest.json")
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["configuration"]["direction_analysis_s3_uri"], other)
+            self.assertEqual(saved["stages"]["orthogonalized_model"]["options"], {
+                "model_s3_uri": "s3://models/finetuned", "analysis_s3_uri": other,
+                "allow_other_model": True, "rhat": "diff_of_means_max_f1", "device": "auto"})
+            self.assertEqual(self.invoke(["--resume", str(path), "--direction-analysis-s3-uri", other + "/manifest.json"],
+                                         self.fake_execute([])), 0)
+            with self.assertRaises(SystemExit):
+                self.invoke(["--results-file", str(Path(directory) / "other.json"), "--rhat", "arditi_selection",
+                             "--direction-analysis-s3-uri", other], Mock())
+            # A missing analysis stops the run before the first stage.
+            commands = []
+            self.assertEqual(self.invoke(["--results-file", str(Path(directory) / "missing.json"),
+                                          "--direction-analysis-s3-uri", "s3://missing/runs/a/b"],
+                                         self.fake_execute(commands)), 1)
+            self.assertFalse(any("--stage" in command for command, _ in commands))
+
+    def test_selection_rules_add_a_selection_stage_that_feeds_the_attack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            commands = []
+            self.assertEqual(self.invoke(["--results-file", str(path), "--rhat", "arditi_selection"],
+                                         self.fake_execute(commands)), 0)
+            stages = [command[command.index("--stage") + 1] for command, _ in commands if "--stage" in command]
+            self.assertEqual(stages, ["original_activations", "original_analysis", "direction_selection",
+                                      "orthogonalized_model", "orthogonalized_activations", "orthogonalized_analysis"])
+            saved = json.loads(path.read_text())
+            selection = saved["stages"]["direction_selection"]["options"]
+            self.assertEqual((selection["model_s3_uri"], selection["output_s3_uri"], selection["sample_size"],
+                              selection["validation_sample_size"], selection["prompt_format"]),
+                             ("s3://models/original", "s3://analyses/runs", 256, 64, "original-qwen-chatml-v1"))
+            self.assertEqual(saved["stages"]["orthogonalized_model"]["options"], {
+                "model_s3_uri": "s3://models/original",
+                "selection_s3_uri": "s3://analyses/runs/selections/model/selection/manifest.json",
+                "rhat": "arditi_selection", "device": "auto"})
+            commands.clear()
+            self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute(commands)), 0)
 
     def test_fine_tuned_checkpoint_can_resume_at_its_legacy_path(self):
         with tempfile.TemporaryDirectory() as directory:

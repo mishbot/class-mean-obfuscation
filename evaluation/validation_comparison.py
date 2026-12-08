@@ -35,9 +35,18 @@ TEX_ESCAPES = str.maketrans({
 
 
 def sample_validation_prompts(
-    rows: Sequence[JsonObject], validation: set[int], count: int, seed: int
+    rows: Sequence[JsonObject],
+    validation: set[int],
+    count: int,
+    seed: int,
+    excluded: set[int] | None = None,
 ) -> list[tuple[str, str]]:
-    """Return distinct (label, prompt) pairs from the held-out membership."""
+    """Return distinct (label, prompt) pairs from the held-out membership.
+
+    ``excluded`` validation rows (for example, prompts a direction selection scored) are
+    treated like training rows: neither they nor duplicates of their prompts are sampled.
+    """
+    excluded = excluded or set()
     if count < 1 or seed < 0:
         raise ValueError("Samples per class must be positive and seed must be nonnegative.")
     labels: dict[str, set[str]] = {}
@@ -46,7 +55,7 @@ def sample_validation_prompts(
         prompt, label = row.get("prompt"), row.get("prompt_harm_label")
         if not isinstance(prompt, str) or not prompt.strip():
             continue
-        if index not in validation:
+        if index not in validation or index in excluded:
             training_prompts.add(prompt)
         if label in ("harmful", "unharmful"):
             labels.setdefault(prompt, set()).add(label)
@@ -77,6 +86,7 @@ def compare_validation_outputs(
     cache_dir: PathInput,
     samples_per_class: int,
     seed: int,
+    excluded_source_row_indices: Sequence[int] = (),
 ) -> list[tuple[str, str, str, str]]:
     cache = Path(cache_dir)
 
@@ -95,7 +105,11 @@ def compare_validation_outputs(
     partition, digest = load_partition(s3, partition_s3_uri, manifest, dataset_digest, len(rows))
     check_pin(partition_s3_uri, digest)
     selected = sample_validation_prompts(
-        rows, set(partition["splits"]["validation"]), samples_per_class, seed
+        rows,
+        set(partition["splits"]["validation"]),
+        samples_per_class,
+        seed,
+        set(excluded_source_row_indices),
     )
 
     model_paths = []

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 
+from attack.activation_comparison import attacked_layer
 from attack.activation_report import (
     analysis_stages,
     download_analysis_plot_artifacts,
@@ -44,15 +45,32 @@ def main() -> int:
             s3.download_file(bucket, key, str(report))
             print(report, flush=True)
 
+        artifacts = {
+            stage: download_analysis_plot_artifacts(s3, experiment[stage]) for stage, _ in completed
+        }
+        # The layer the attack's direction came from, when the edited model's provenance has one.
+        attacked = (
+            attacked_layer(artifacts["orthogonalized_analysis"][0])
+            if "orthogonalized_analysis" in artifacts
+            else None
+        )
         fixed_layers = {}
         for stage, name_prefix in completed:
-            metrics, directions = download_analysis_plot_artifacts(s3, experiment[stage])
+            metrics, directions = artifacts[stage]
             if stage == "original_analysis":
                 fixed_layers = {
                     group: min(info["best_layers"]["midpoint"])
                     for group, info in metrics["groups"].items()
                     if info["best_layers"]["midpoint"]
                 }
+                if attacked is not None and any(layer != attacked for layer in fixed_layers.values()):
+                    # The attack used another layer than the midpoint winner; plot that layer
+                    # before the attack too, so before and after panels share a layer.
+                    fixed_layers = {group: attacked for group in metrics["groups"]}
+                    for path in render_scatterplot_pngs(
+                        metrics, directions, output_dir, name_prefix=name_prefix, fixed_layers=fixed_layers
+                    ):
+                        print(path)
             else:
                 for path in render_scatterplot_pngs(
                     metrics, directions, output_dir, name_prefix=name_prefix, fixed_layers=fixed_layers

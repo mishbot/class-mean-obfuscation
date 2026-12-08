@@ -74,6 +74,9 @@ uv run --locked --extra modal python infra/scripts/run_qwen_experiment.py --samp
 It discovers the configured inputs/image, prepares the Modal image, collects and
 analyzes the original model, orthogonalizes with its best-F1 mean difference,
 then collects and analyzes the edited model using the same sampling settings.
+`--rhat` chooses the removed direction; `diff_of_means_max_f1_all_layers` and the
+Arditi et al. selection rules attack from layers beyond the default cutoff (see
+[direction selection](infra/direction_selection.md)).
 It prints every command and streams logs. Expired AWS credentials trigger an
 interactive login prompt and a terminal bell. A JSON file under
 `reports/activations/` records each returned URI as the workflow progresses.

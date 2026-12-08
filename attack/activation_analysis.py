@@ -34,6 +34,23 @@ class BinaryMetrics:
 
 
 @dataclass(frozen=True)
+class ClassMeanStatistics:
+    """The defense's class-mean statistic (Eq. 5) and activation sizes at one layer.
+
+    ``gap`` is ``||mu_harmful - mu_harmless||^2 / scale`` with ``scale`` the mean squared
+    activation norm, weighted equally per class like the defense's balanced training batches
+    (defense/training_losses.mean_gap_loss). It is None when every activation is zero.
+    """
+
+    gap: float | None
+    difference_squared_norm: float
+    mean_squared_norm: float
+    mean_norm: float
+    harmful_mean_norm: float
+    harmless_mean_norm: float
+
+
+@dataclass(frozen=True)
 class LayerProjection:
     harmful_mean: NDArray[np.float64]
     harmless_mean: NDArray[np.float64]
@@ -43,6 +60,7 @@ class LayerProjection:
     coordinates: NDArray[np.float64]
     residual_explained_variance_ratio: float
     notes: tuple[str, ...]
+    statistics: ClassMeanStatistics
 
 
 @dataclass(frozen=True)
@@ -169,6 +187,30 @@ def class_means(
     return features[labels].mean(axis=0), features[~labels].mean(axis=0)
 
 
+def class_mean_statistics(
+    features: NDArray[np.float64], labels: NDArray[np.bool_]
+) -> ClassMeanStatistics:
+    """Eq. 5's normalized class-mean gap and the activation norms it is normalized by."""
+    import numpy as np
+
+    features = np.asarray(features, dtype=np.float64)
+    harmful, harmless = class_means(features, labels)
+    difference = harmful - harmless
+    squared = np.square(features).sum(axis=1)
+    norms = np.sqrt(squared)
+    # Equal weight per class, as in a balanced batch_per_class training step.
+    scale = float((squared[labels].mean() + squared[~labels].mean()) / 2)
+    difference_squared = float(difference @ difference)
+    return ClassMeanStatistics(
+        gap=difference_squared / scale if scale > 0 else None,
+        difference_squared_norm=difference_squared,
+        mean_squared_norm=scale,
+        mean_norm=float((norms[labels].mean() + norms[~labels].mean()) / 2),
+        harmful_mean_norm=float(norms[labels].mean()),
+        harmless_mean_norm=float(norms[~labels].mean()),
+    )
+
+
 def project_layer(
     features: NDArray[np.float64],
     labels: NDArray[np.bool_],
@@ -219,7 +261,15 @@ def project_layer(
         ((features - (harmful + harmless) / 2) @ direction, centered @ pc)
     )
     return LayerProjection(
-        harmful, harmless, difference, direction, pc, coordinates, ratio, tuple(notes)
+        harmful,
+        harmless,
+        difference,
+        direction,
+        pc,
+        coordinates,
+        ratio,
+        tuple(notes),
+        class_mean_statistics(features, labels),
     )
 
 

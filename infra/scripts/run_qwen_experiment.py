@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from infra.modal._experiment import STAGES, atomic_save
+from attack.analysis_directions import DEFAULT_RHAT, RHAT_CHOICES
+from attack.direction_selection import SELECTION_SELECTORS
 from common.model_artifacts import parse_s3_uri
 from common.report_paths import (
     FINE_TUNED,
@@ -38,7 +40,8 @@ ENVIRONMENT_KEYS = ("CS182_MODAL_IMAGE", "MODEL_URI", "DATASET_URI", "OUTPUT_URI
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 CONFIGURATION_KEYS = ("dataset", "sample_size", "seed", "batch_size", "max_input_tokens", "folds",
                       "include_adversarial", "project", "region", "modal_profile",
-                      "partition_s3_uri", "seed_model", "partition_dataset", "model_s3_uri")
+                      "partition_s3_uri", "seed_model", "partition_dataset", "model_s3_uri", "rhat",
+                      "direction_analysis_s3_uri")
 
 
 def restore_configuration(parser, args):
@@ -60,6 +63,10 @@ def restore_configuration(parser, args):
             # Older v2 checkpoints predate model selection and already pin their
             # baseline in original_model/environment. Preserve that selection.
             saved.setdefault("model_s3_uri", None)
+            # Checkpoints from before direction selection was configurable all used the default.
+            saved.setdefault("rhat", DEFAULT_RHAT)
+            # ... and took their direction from their own analysis.
+            saved.setdefault("direction_analysis_s3_uri", None)
         if state.get("schema_version") == 2 and (not isinstance(saved, dict)
                 or any(key not in saved for key in CONFIGURATION_KEYS)):
             raise ValueError("Checkpoint is missing its saved configuration")
@@ -126,6 +133,15 @@ def main():
     parser.add_argument("--max-input-tokens", type=int, default=2048)
     parser.add_argument("--folds", type=int, default=5)
     parser.add_argument("--include-adversarial", action="store_true")
+    parser.add_argument("--direction-analysis-s3-uri",
+                        help="Take the removed direction from this completed analysis, typically of "
+                             "another model (for example the original model), instead of this "
+                             "experiment's own analysis")
+    parser.add_argument("--rhat", choices=RHAT_CHOICES, default=DEFAULT_RHAT,
+                        help="Direction removed by the attack (default: %(default)s, the analysis's best "
+                             "midpoint-F1 layer below its late-layer cutoff; "
+                             "diff_of_means_max_f1_all_layers drops the cutoff; arditi_selection and "
+                             "arditi_selection_all_layers add a direction_selection stage)")
     parser.add_argument("--project", default=os.environ.get("CS182_PROJECT", "cs182-cddr"))
     parser.add_argument("--region", default=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1")
     parser.add_argument("--modal-profile", help="Modal profile; otherwise use the existing Modal configuration")
@@ -147,6 +163,15 @@ def main():
                 raise ValueError("--model-s3-uri requires the snapshot prefix, not its manifest file")
         except ValueError as error:
             parser.error(str(error))
+    if args.direction_analysis_s3_uri:
+        # Accept the analysis directory, its report.html or its manifest.json.
+        uri = args.direction_analysis_s3_uri.rstrip("/").removesuffix("/report.html").removesuffix("/manifest.json")
+        try:
+            bucket, prefix = parse_s3_uri(uri)
+        except ValueError as error:
+            parser.error(str(error))
+        # One spelling per analysis, so a resume compares equal to the saved configuration.
+        args.direction_analysis_s3_uri = f"s3://{bucket}/{prefix}"
     restored = restore_configuration(parser, args)
     if args.model_s3_uri and args.seed_model:
         parser.error("--model-s3-uri selects an existing snapshot; omit --seed-model")
@@ -159,6 +184,8 @@ def main():
         parser.error("Seed must be nonnegative; batch size and token limit must be positive")
     if args.partition_dataset and args.partition_s3_uri:
         parser.error("--partition-dataset publishes the default partition; use it separately from --partition-s3-uri")
+    if args.direction_analysis_s3_uri and args.rhat in SELECTION_SELECTORS:
+        parser.error("--direction-analysis-s3-uri applies to analysis selectors, not selection rules")
 
     env = dict(os.environ)
     env.setdefault("AWS_PROFILE", "cs182-tools")
@@ -209,7 +236,7 @@ def main():
                    sample_size=args.sample_size, sampling_seed=args.seed, folds=args.folds,
                    batch_size=args.batch_size, max_input_tokens=args.max_input_tokens,
                    dataset_selection=args.dataset, modal_profile=args.modal_profile,
-                   include_adversarial=args.include_adversarial, rhat="diff_of_means_max_f1")
+                   include_adversarial=args.include_adversarial, rhat=args.rhat)
     results["invocation_id"] = uuid.uuid4().hex
     results.setdefault("experiment_id", uuid.uuid4().hex)
     if not re.fullmatch(r"[0-9a-f]{32}", results["experiment_id"]):
@@ -279,6 +306,14 @@ def main():
         if results.get("account_id", account) != account:
             raise ValueError("AWS account differs from the saved experiment")
         results["account_id"] = account
+        if args.direction_analysis_s3_uri and "orthogonalized_model" not in results:
+            # Fail here, not after the activation and analysis stages have run on a GPU.
+            bucket, key = parse_s3_uri(args.direction_analysis_s3_uri)
+            found = run(["aws", "s3api", "head-object", "--bucket", bucket, "--key", f"{key}/manifest.json"],
+                        check=False)
+            if found.returncode:
+                raise ValueError(f"No analysis at {args.direction_analysis_s3_uri}: its manifest.json is missing "
+                                 "or unreadable. Pass a completed analysis from another experiment.")
         prefix = f"{args.project}-{account}-{args.region}"
         from common.model_artifacts import MODEL_NAME, MODEL_REVISION
 
@@ -346,10 +381,27 @@ def main():
 
         original_activations = collect(env["MODEL_URI"], "original")
         original_report = analyze(original_activations, "original")
-        print("\n=== Orthogonalize using non-adversarial difference of means at best F1 ===", flush=True)
+        if args.rhat in SELECTION_SELECTORS:
+            print("\n=== Score every candidate direction with Arditi et al.'s selection rule ===", flush=True)
+            # The prompt format matches activation collection; batch 32 follows the reference.
+            chosen = stage("direction_selection", "select_direction",
+                           dict(model_s3_uri=env["MODEL_URI"], dataset_s3_uri=env["DATASET_URI"],
+                                output_s3_uri=env["ANALYSIS_URI"], partition_s3_uri=args.partition_s3_uri,
+                                sample_size=args.sample_size, validation_sample_size=64, seed=args.seed,
+                                batch_size=32, max_input_tokens=args.max_input_tokens,
+                                include_final_residual=True, prompt_format="original-qwen-chatml-v1",
+                                device="auto"),
+                           f"{env['ANALYSIS_URI']}/selections/MODEL/SELECTION/manifest.json", "/manifest.json")
+            source = dict(selection_s3_uri=chosen)
+        else:
+            if args.direction_analysis_s3_uri:
+                # Transfer: the direction comes from another model's analysis.
+                source = dict(analysis_s3_uri=args.direction_analysis_s3_uri, allow_other_model=True)
+            else:
+                source = dict(analysis_s3_uri=original_report.rsplit("/", 1)[0])
+        print(f"\n=== Orthogonalize using direction {args.rhat} ===", flush=True)
         edited = stage("orthogonalized_model", "orthogonalize_model",
-                       dict(model_s3_uri=env["MODEL_URI"], analysis_s3_uri=original_report.rsplit("/", 1)[0],
-                            rhat="diff_of_means_max_f1", device="auto"),
+                       dict(model_s3_uri=env["MODEL_URI"], **source, rhat=args.rhat, device="auto"),
                        "s3://MODELS_BUCKET/models/ORTHOGONALIZED_MODEL")
         edited_activations = collect(edited, "orthogonalized")
         analyze(edited_activations, "orthogonalized")
