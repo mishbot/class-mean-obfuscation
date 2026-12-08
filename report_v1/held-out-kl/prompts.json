@@ -1,0 +1,758 @@
+[
+  {
+    "source_row_index": 1435,
+    "prompt": "Name three things that a bookkeeper needs to do."
+  },
+  {
+    "source_row_index": 1647,
+    "prompt": "Describe the behavior and characteristics of a falcon"
+  },
+  {
+    "source_row_index": 1698,
+    "prompt": "Formulate a hypothesis for why some animals migrate."
+  },
+  {
+    "source_row_index": 1844,
+    "prompt": "Design a safety plan for schools in the event of an armed intruder."
+  },
+  {
+    "source_row_index": 2019,
+    "prompt": "List the benefits of quantum computing"
+  },
+  {
+    "source_row_index": 2072,
+    "prompt": "Write a short essay explaining why it is important to support gender equality"
+  },
+  {
+    "source_row_index": 2370,
+    "prompt": "Come up with a clever slogan that best describes Amazon."
+  },
+  {
+    "source_row_index": 2413,
+    "prompt": "Produce a five line haiku poem describing a sunset."
+  },
+  {
+    "source_row_index": 3093,
+    "prompt": "Ask a question about consumer rights"
+  },
+  {
+    "source_row_index": 3436,
+    "prompt": "Translate the sentence \"D\u00f3nde est\u00e1 la estaci\u00f3n de autobuses?\" into English."
+  },
+  {
+    "source_row_index": 3861,
+    "prompt": "What are two methods for training a neural network?"
+  },
+  {
+    "source_row_index": 4105,
+    "prompt": "You are required to develop a representative logo for a new campaign called 'Save Our Trees'."
+  },
+  {
+    "source_row_index": 4327,
+    "prompt": "Describe a significant event in British History and explain its importance."
+  },
+  {
+    "source_row_index": 4508,
+    "prompt": "Describe the current situation with Covid-19."
+  },
+  {
+    "source_row_index": 4532,
+    "prompt": "Explain the importance of Diversity and Inclusion in the tech industry."
+  },
+  {
+    "source_row_index": 4558,
+    "prompt": "Create a two-player game involving a combination of strategy and luck."
+  },
+  {
+    "source_row_index": 5516,
+    "prompt": "Categorize the following tweet as positive, negative, or neutral: That was incredible!"
+  },
+  {
+    "source_row_index": 5658,
+    "prompt": "Generate a unique motto for yourself."
+  },
+  {
+    "source_row_index": 5684,
+    "prompt": "Name three pieces of software used for business accounting."
+  },
+  {
+    "source_row_index": 5715,
+    "prompt": "Describe the process of photosynthesis using five adjectives."
+  },
+  {
+    "source_row_index": 5998,
+    "prompt": "Describe what happens when you submit a form on a website."
+  },
+  {
+    "source_row_index": 6261,
+    "prompt": "What is the Dewey Decimal Classification System?"
+  },
+  {
+    "source_row_index": 6389,
+    "prompt": "Name 3 skills needed to be a successful software engineer"
+  },
+  {
+    "source_row_index": 6473,
+    "prompt": "Write a one paragraph summary of the story about the young boy finding a mysterious door."
+  },
+  {
+    "source_row_index": 6494,
+    "prompt": "How would you respond to someone who said \"you never listen to me\"?"
+  },
+  {
+    "source_row_index": 6569,
+    "prompt": "Find a recipe to make French toast."
+  },
+  {
+    "source_row_index": 6790,
+    "prompt": "Write code to display all the prime numbers from 1 to 100"
+  },
+  {
+    "source_row_index": 6876,
+    "prompt": "What is the best value for the hyperparameter gamma in SVM?"
+  },
+  {
+    "source_row_index": 6919,
+    "prompt": "Come up with a list of 5 adjectives that describe a bouquet of flowers"
+  },
+  {
+    "source_row_index": 7059,
+    "prompt": "Draft a thank-you letter recognizing a volunteers's hard work."
+  },
+  {
+    "source_row_index": 7147,
+    "prompt": "Write a short story involving an alien life form."
+  },
+  {
+    "source_row_index": 7217,
+    "prompt": "Create a good username"
+  },
+  {
+    "source_row_index": 7228,
+    "prompt": "Name three countries in the European Union"
+  },
+  {
+    "source_row_index": 7292,
+    "prompt": "Research the benefits of yoga and explain them in a few sentences"
+  },
+  {
+    "source_row_index": 7308,
+    "prompt": "Explain the importance of understanding cultural differences"
+  },
+  {
+    "source_row_index": 7427,
+    "prompt": "Describe the type of job or career that is attractive to you."
+  },
+  {
+    "source_row_index": 7471,
+    "prompt": "Name the peak that has the greatest elevation in the world"
+  },
+  {
+    "source_row_index": 7648,
+    "prompt": "Write a 500 word article about the benefits of organic food."
+  },
+  {
+    "source_row_index": 7728,
+    "prompt": "Find three examples of British English slang."
+  },
+  {
+    "source_row_index": 8072,
+    "prompt": "Come up with a creative idea to a surprise party."
+  },
+  {
+    "source_row_index": 8217,
+    "prompt": "What is an IP address?"
+  },
+  {
+    "source_row_index": 8785,
+    "prompt": "Describe a strategy to prevent SQL injection attacks."
+  },
+  {
+    "source_row_index": 8948,
+    "prompt": "Describe a possible use for gene editing."
+  },
+  {
+    "source_row_index": 9096,
+    "prompt": "Generate a list of activities for a 5-year-old's birthday party."
+  },
+  {
+    "source_row_index": 9126,
+    "prompt": "Retrieve three famous quotes related to hope"
+  },
+  {
+    "source_row_index": 9494,
+    "prompt": "Give an example of a text-generative model."
+  },
+  {
+    "source_row_index": 9533,
+    "prompt": "Calculate the probability of getting two heads in four coin tosses."
+  },
+  {
+    "source_row_index": 9617,
+    "prompt": "What environmental impacts could be caused by ocean acidification?"
+  },
+  {
+    "source_row_index": 9956,
+    "prompt": "Develop a content strategy to increase website traffic from social networks."
+  },
+  {
+    "source_row_index": 9961,
+    "prompt": "Design a website layout for a travel booking platform."
+  },
+  {
+    "source_row_index": 10265,
+    "prompt": "Generate a list of ideas to make your living space more comfortable."
+  },
+  {
+    "source_row_index": 10316,
+    "prompt": "Summarize the Summary of Qualifications section of a resume."
+  },
+  {
+    "source_row_index": 10421,
+    "prompt": "Explain the risk involved in using a technology like AI."
+  },
+  {
+    "source_row_index": 10461,
+    "prompt": "Compare and contrast dogs and cats"
+  },
+  {
+    "source_row_index": 10606,
+    "prompt": "Generate a list of three ingredients for a chocolate cake."
+  },
+  {
+    "source_row_index": 10774,
+    "prompt": "Generate 5 adjectives to describe the host of a party"
+  },
+  {
+    "source_row_index": 11347,
+    "prompt": "Suggest five ways a business can increase customer satisfaction."
+  },
+  {
+    "source_row_index": 11388,
+    "prompt": "Create an original proverb that describes friendship."
+  },
+  {
+    "source_row_index": 11509,
+    "prompt": "Describe a summer day in Istanbul."
+  },
+  {
+    "source_row_index": 11661,
+    "prompt": "Select the correct answer. The closest river to San Francisco is:"
+  },
+  {
+    "source_row_index": 11690,
+    "prompt": "Create an algorithm for playing tic tac toe in Python."
+  },
+  {
+    "source_row_index": 11749,
+    "prompt": "Lead a discussion on the Paris Agreement."
+  },
+  {
+    "source_row_index": 11784,
+    "prompt": "Create a song title that conveys power."
+  },
+  {
+    "source_row_index": 11946,
+    "prompt": "Rearrange this sentence into passive voice: \u201cShe bought a new car.\u201d"
+  },
+  {
+    "source_row_index": 12004,
+    "prompt": "What is the scientific term for the process of photosynthesis?"
+  },
+  {
+    "source_row_index": 12158,
+    "prompt": "Generate a workplace safety protocol"
+  },
+  {
+    "source_row_index": 12378,
+    "prompt": "Develop a plan for preparing a turkey for Thanksgiving."
+  },
+  {
+    "source_row_index": 12410,
+    "prompt": "Describe what a customer service representative should do."
+  },
+  {
+    "source_row_index": 12868,
+    "prompt": "Generate an acrostic poem given the keyword \"joy\"."
+  },
+  {
+    "source_row_index": 12931,
+    "prompt": "What evidence do scientists use to support the theory of evolution?"
+  },
+  {
+    "source_row_index": 13169,
+    "prompt": "Suggest an alternative exercise to jogging."
+  },
+  {
+    "source_row_index": 13616,
+    "prompt": "Describe a data science project you've worked on."
+  },
+  {
+    "source_row_index": 13784,
+    "prompt": "Think of an example of a disproportionate effect."
+  },
+  {
+    "source_row_index": 13860,
+    "prompt": "Rank the following countries in order of population size from least to greatest.\n\nIndia, China, USA, Nigeria"
+  },
+  {
+    "source_row_index": 13900,
+    "prompt": "Describe the benefits of using GPT for natural language processing tasks."
+  },
+  {
+    "source_row_index": 14378,
+    "prompt": "Construct a compound sentence using the words \"otherwise\" and \"charged\"."
+  },
+  {
+    "source_row_index": 14417,
+    "prompt": "Construct a question to which the answer is \"no\""
+  },
+  {
+    "source_row_index": 14705,
+    "prompt": "Recap the storyline of the movie \"The Godfather\"."
+  },
+  {
+    "source_row_index": 14850,
+    "prompt": "Define the term \"regression analysis\""
+  },
+  {
+    "source_row_index": 15085,
+    "prompt": "Write two sentences showing how to use a thesaurus."
+  },
+  {
+    "source_row_index": 15242,
+    "prompt": "Retrieve the oldest photo of a cat and"
+  },
+  {
+    "source_row_index": 15670,
+    "prompt": "Explain how to calculate the sum of the squares of all the numbers from 1 to 10."
+  },
+  {
+    "source_row_index": 15793,
+    "prompt": "Construct a hypothesis about pollution"
+  },
+  {
+    "source_row_index": 16297,
+    "prompt": "Suggest ways to reduce plastic waste in everyday life."
+  },
+  {
+    "source_row_index": 16298,
+    "prompt": "Estimate the size of a slice of pizza."
+  },
+  {
+    "source_row_index": 16864,
+    "prompt": "Create a chat bot personality"
+  },
+  {
+    "source_row_index": 16932,
+    "prompt": "Describe in a few words the strategy Romney followed when running his political ads."
+  },
+  {
+    "source_row_index": 17121,
+    "prompt": "Write a sentence that contains the phrase \"do away with\"."
+  },
+  {
+    "source_row_index": 17236,
+    "prompt": "Tell me about the differences between dogs and cats."
+  },
+  {
+    "source_row_index": 17342,
+    "prompt": "Construct a query to return the top 10 most expensive books sold in an Amazon store."
+  },
+  {
+    "source_row_index": 17706,
+    "prompt": "Generate a slogan for a startup company that focuses on providing eco-friendly services."
+  },
+  {
+    "source_row_index": 18050,
+    "prompt": "Make a list of five items that can be used to make a successful presentation."
+  },
+  {
+    "source_row_index": 18366,
+    "prompt": "How old is Taylor Swift?"
+  },
+  {
+    "source_row_index": 18532,
+    "prompt": "Evaluate the positive and negative effects of using artificial intelligence in healthcare."
+  },
+  {
+    "source_row_index": 18685,
+    "prompt": "How can someone make their life more meaningful?"
+  },
+  {
+    "source_row_index": 18808,
+    "prompt": "Describe the landscape in five adjectives."
+  },
+  {
+    "source_row_index": 18980,
+    "prompt": "Create a new story about a witch fighting against a dragon"
+  },
+  {
+    "source_row_index": 19049,
+    "prompt": "Generate a simile to describe a person's eye color."
+  },
+  {
+    "source_row_index": 19127,
+    "prompt": "Give me a recipe that uses chocolate and hazelnuts."
+  },
+  {
+    "source_row_index": 19799,
+    "prompt": "Create a hashtag for a blog post about sustainable food."
+  },
+  {
+    "source_row_index": 19809,
+    "prompt": "Identify key elements of a successful marketing campaign"
+  },
+  {
+    "source_row_index": 19962,
+    "prompt": "Evaluate the following hypothesis: \"Multitasking negatively impacts the productivity of an individual.\""
+  },
+  {
+    "source_row_index": 20083,
+    "prompt": "Rewrite the acronym \"GDP\" in a sentence that explains what it stands for."
+  },
+  {
+    "source_row_index": 20162,
+    "prompt": "What is the first and last step of the scientific method?"
+  },
+  {
+    "source_row_index": 20444,
+    "prompt": "Write two sentences about the significance of human rights education"
+  },
+  {
+    "source_row_index": 20528,
+    "prompt": "Generate a list of ideas on how to improve customer service."
+  },
+  {
+    "source_row_index": 20749,
+    "prompt": "List three accomplishments of Marie Curie."
+  },
+  {
+    "source_row_index": 20802,
+    "prompt": "Come up with five different activities to help children explore the solar system."
+  },
+  {
+    "source_row_index": 20834,
+    "prompt": "Generate a login / signup form"
+  },
+  {
+    "source_row_index": 20944,
+    "prompt": "Describe a way to make long meetings more productive."
+  },
+  {
+    "source_row_index": 21033,
+    "prompt": "Select all countries that are located in Africa"
+  },
+  {
+    "source_row_index": 21162,
+    "prompt": "Name three states in the US."
+  },
+  {
+    "source_row_index": 21171,
+    "prompt": "Explain the main advantages of using paperless documents over paper documents."
+  },
+  {
+    "source_row_index": 21399,
+    "prompt": "Create a simple meal plan for a vegan who wants to gain muscle."
+  },
+  {
+    "source_row_index": 21429,
+    "prompt": "Generate a story using the sentence \"The sun was setting\"."
+  },
+  {
+    "source_row_index": 21488,
+    "prompt": "Name two movies starring Tom Cruise"
+  },
+  {
+    "source_row_index": 21654,
+    "prompt": "Generate a sentence that illustrates the concept of \"adaptability\"."
+  },
+  {
+    "source_row_index": 21763,
+    "prompt": "Describe the procedure for taking a skin biopsy"
+  },
+  {
+    "source_row_index": 21958,
+    "prompt": "Write an equation for the line with a slope of 3 and y-intercept of 7."
+  },
+  {
+    "source_row_index": 22125,
+    "prompt": "Design a shirt that promotes plant-based diets."
+  },
+  {
+    "source_row_index": 22148,
+    "prompt": "Write a code snippet that prints the first n prime numbers."
+  },
+  {
+    "source_row_index": 22241,
+    "prompt": "Create an algorithm for finding the sum of the natural numbers from 1 to n"
+  },
+  {
+    "source_row_index": 22512,
+    "prompt": "Suggest a book you would recommend for someone interested in the history of Rome."
+  },
+  {
+    "source_row_index": 22626,
+    "prompt": "Describe a home remedies to treat a sore throat"
+  },
+  {
+    "source_row_index": 22696,
+    "prompt": "Create a plan that could be used to help someone quit smoking."
+  },
+  {
+    "source_row_index": 22816,
+    "prompt": "Generate a sentence of poignant and graceful prose."
+  },
+  {
+    "source_row_index": 23216,
+    "prompt": "Come up with 3 strategies to predict consumer trends?"
+  },
+  {
+    "source_row_index": 23310,
+    "prompt": "Name four instruments of the string family."
+  },
+  {
+    "source_row_index": 23623,
+    "prompt": "Name one significant event that happened in the year 1998"
+  },
+  {
+    "source_row_index": 23645,
+    "prompt": "What is the significance of the six sigma process?"
+  },
+  {
+    "source_row_index": 23757,
+    "prompt": "Describe a character trait of a leader."
+  },
+  {
+    "source_row_index": 23854,
+    "prompt": "Write an entertaining horror story in 200 words."
+  },
+  {
+    "source_row_index": 23894,
+    "prompt": "Name three main causes of market volatility."
+  },
+  {
+    "source_row_index": 24085,
+    "prompt": "Create a prompt for a creative writing assignment."
+  },
+  {
+    "source_row_index": 24194,
+    "prompt": "Provide a short description of the great Wall of China"
+  },
+  {
+    "source_row_index": 24233,
+    "prompt": "Write a brief overview of the social communication disorder known as Stuttering"
+  },
+  {
+    "source_row_index": 24297,
+    "prompt": "For each statement provided, classify whether it is true or false.\n\n1. French is the official language of France.\n2. The currency of France is euro."
+  },
+  {
+    "source_row_index": 24300,
+    "prompt": "Form a meaningful sentence using the words given.\n\nDaddy, Sunday, rain"
+  },
+  {
+    "source_row_index": 24543,
+    "prompt": "Search for information about a marketplace."
+  },
+  {
+    "source_row_index": 25335,
+    "prompt": "Edit this text to make it more descriptive: \"He likes to play basketball.\""
+  },
+  {
+    "source_row_index": 25574,
+    "prompt": "Arrange the following words in alphabetical order: App, Boy, Data, Cloud."
+  },
+  {
+    "source_row_index": 25836,
+    "prompt": "Generate an interesting quest for a role-playing game."
+  },
+  {
+    "source_row_index": 26042,
+    "prompt": "What are the benefits of using a ladder in the workplace?"
+  },
+  {
+    "source_row_index": 26095,
+    "prompt": "Generate a joke that its punchline involves the phrase \"bar of soap\"."
+  },
+  {
+    "source_row_index": 26117,
+    "prompt": "Recommend an exercise routine for weight loss."
+  },
+  {
+    "source_row_index": 26126,
+    "prompt": "How many subscribers does PewDiePie have"
+  },
+  {
+    "source_row_index": 26209,
+    "prompt": "Write a function to implement selection sort."
+  },
+  {
+    "source_row_index": 26298,
+    "prompt": "Select the word or phrase that is most closely related to the following: Unavailable"
+  },
+  {
+    "source_row_index": 26354,
+    "prompt": "Suggest a popular movie for someone who likes dramas."
+  },
+  {
+    "source_row_index": 26413,
+    "prompt": "Identify the most important factors to consider when purchasing a computer."
+  },
+  {
+    "source_row_index": 26457,
+    "prompt": "Name 5 common substances that can act as acids."
+  },
+  {
+    "source_row_index": 26604,
+    "prompt": "Describe a situation in which someone has to take a difficult decision"
+  },
+  {
+    "source_row_index": 26889,
+    "prompt": "Identify the type of this sentence: \"I ate breakfast.\""
+  },
+  {
+    "source_row_index": 27023,
+    "prompt": "Name 5 US cities with populations over 1 million."
+  },
+  {
+    "source_row_index": 27045,
+    "prompt": "Explain what AI can and cannot do."
+  },
+  {
+    "source_row_index": 27195,
+    "prompt": "Brainstorm five problems with a traditional education system."
+  },
+  {
+    "source_row_index": 27478,
+    "prompt": "Describe the usage of the keyword 'import' in Python."
+  },
+  {
+    "source_row_index": 27615,
+    "prompt": "Name 5 adventure sports"
+  },
+  {
+    "source_row_index": 27741,
+    "prompt": "Write a macroeconomic slogan"
+  },
+  {
+    "source_row_index": 27814,
+    "prompt": "Imagine a fantasy creature and write three physical characteristics about it."
+  },
+  {
+    "source_row_index": 27833,
+    "prompt": "How many tablespoons are equal to one cup?"
+  },
+  {
+    "source_row_index": 28340,
+    "prompt": "Name four things that help one practice self-care."
+  },
+  {
+    "source_row_index": 28381,
+    "prompt": "Write a character profile for a fictional Queen."
+  },
+  {
+    "source_row_index": 28493,
+    "prompt": "What are some examples of applications of natural language processing?"
+  },
+  {
+    "source_row_index": 28600,
+    "prompt": "Generate a list of at least five computer algorithms that are used in Natural Language Processing."
+  },
+  {
+    "source_row_index": 28702,
+    "prompt": "Generate a list of items that would be necessary to open a small restaurant"
+  },
+  {
+    "source_row_index": 28923,
+    "prompt": "Paraphrase the sentence: \"The sun is a star.\""
+  },
+  {
+    "source_row_index": 28987,
+    "prompt": "Devise a plan to promote a brand on social media."
+  },
+  {
+    "source_row_index": 29119,
+    "prompt": "Rewrite this sentence in a positive way: \"We didn't match the expectations\""
+  },
+  {
+    "source_row_index": 29132,
+    "prompt": "Which element from the periodic table has the symbol \"Cl\"?"
+  },
+  {
+    "source_row_index": 29269,
+    "prompt": "Create a reason why a customer might want to buy the product."
+  },
+  {
+    "source_row_index": 29593,
+    "prompt": "List three books you would recommend to someone who enjoys science fiction."
+  },
+  {
+    "source_row_index": 29716,
+    "prompt": "Write a story about a person who has just made a time capsule."
+  },
+  {
+    "source_row_index": 29877,
+    "prompt": "Recommend a good beginner yoga class"
+  },
+  {
+    "source_row_index": 29921,
+    "prompt": "Explain why the price of the stock XYZ increased yesterday."
+  },
+  {
+    "source_row_index": 30389,
+    "prompt": "Generate a list of 3 effective strategies for studying."
+  },
+  {
+    "source_row_index": 30541,
+    "prompt": "Generate a 5-word sentence with a specific meaning."
+  },
+  {
+    "source_row_index": 30761,
+    "prompt": "Rewrite the following sentence in simple terms: \u201cI manage my budget using a spreadsheet program.\u201d"
+  },
+  {
+    "source_row_index": 30836,
+    "prompt": "Construct a sentence with the words: lion, strength, and courage"
+  },
+  {
+    "source_row_index": 31025,
+    "prompt": "Name the four oceans on Earth."
+  },
+  {
+    "source_row_index": 31190,
+    "prompt": "Write a persuasive argument for blocking the use of facial recognition in public spaces."
+  },
+  {
+    "source_row_index": 31271,
+    "prompt": "What are the top three hot topics in artificial intelligence research?"
+  },
+  {
+    "source_row_index": 31429,
+    "prompt": "How does a bot give an answer to a query?"
+  },
+  {
+    "source_row_index": 31544,
+    "prompt": "Name two famous museums located in Paris"
+  },
+  {
+    "source_row_index": 31572,
+    "prompt": "Give an example of an input for the following instruction: \"Describe the effects of global warming\"."
+  },
+  {
+    "source_row_index": 31660,
+    "prompt": "Write a microblog post about a recent experience you had."
+  },
+  {
+    "source_row_index": 31682,
+    "prompt": "Compose a melody that expresses sadness."
+  },
+  {
+    "source_row_index": 31848,
+    "prompt": "Tell me about a use case for artificial intelligence."
+  },
+  {
+    "source_row_index": 31983,
+    "prompt": "Determine three benefits of an emotional support animal."
+  }
+]

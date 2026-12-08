@@ -229,16 +229,19 @@ class KlPreflightTest(unittest.TestCase):
             )
 
             output = root / "report"
-            summary = kl_report.write_kl_report(output, provenance, result)
+            summary = kl_report.write_kl_report(output, provenance, result, prompts)
             self.assertLess(summary["results"]["kl_per_token"]["estimate"], 1e-6)
             table = (output / "report.md").read_text()
             self.assertIn("| KL per token (95% CI) | 0.0000 [0.0000, 0.0000] |", table)
             self.assertIn("Top-1 next-token agreement | 100.0%", table)
             self.assertEqual(json.loads((output / "records.json").read_bytes()), result["records"])
+            self.assertEqual(json.loads((output / "prompts.json").read_bytes()), prompts)
+            with self.assertRaisesRegex(ValueError, "prompt list does not match"):
+                kl_report.write_kl_report(root / "other", provenance, result, prompts[:1])
             with self.assertRaises(FileExistsError):
-                kl_report.write_kl_report(output, provenance, result)
+                kl_report.write_kl_report(output, provenance, result, prompts)
             with self.assertRaisesRegex(ValueError, "do not match"):
-                kl_report.write_kl_report(root / "other", provenance, {**result, "records": []})
+                kl_report.write_kl_report(root / "other", provenance, {**result, "records": []}, prompts)
 
 
 
@@ -291,7 +294,7 @@ class KlEndToEndTest(unittest.TestCase):
             for record in result["records"]:
                 self.assertTrue(1 <= record["tokens"] <= 4)
                 self.assertTrue(all(value > 0 for value in record["kl"]))
-            summary = kl_report.write_kl_report(root / "report", provenance, result)
+            summary = kl_report.write_kl_report(root / "report", provenance, result, prompts)
             estimate = summary["results"]["kl_per_token"]["estimate"]
             self.assertTrue(0 < estimate < 1)
             self.assertIn(f"{estimate:.4f}", (root / "report" / "report.md").read_text())

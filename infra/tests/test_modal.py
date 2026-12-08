@@ -469,7 +469,7 @@ class ModalAdapterTest(unittest.TestCase):
         self.assertEqual(score.call_args.kwargs["prompts"], prompts)
         self.assertEqual(score.call_args.kwargs["device"], "cuda")
         self.assertEqual(score.call_args.kwargs["max_new_tokens"], 128)
-        report.assert_called_once_with(output, provenance, {"records": []})
+        report.assert_called_once_with(output, provenance, {"records": []}, prompts)
 
     def test_refusal_entrypoint_accepts_legacy_model_flag_and_rejects_conflicts(self):
         args = ("s3://models/original", "s3://datasets/harmbench", "s3://datasets/jailbreakbench")

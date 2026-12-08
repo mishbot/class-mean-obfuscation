@@ -87,7 +87,7 @@ def main(
         reference=reference,
         region=region or None,
     )
-    summary = write_kl_report(destination, provenance, result)
+    summary = write_kl_report(destination, provenance, result, prompts)
     kl = summary["results"]["kl_per_token"]
     print(f"KL per token: {kl['estimate']:.4f} [{kl['ci95'][0]:.4f}, {kl['ci95'][1]:.4f}]")
     print(destination)

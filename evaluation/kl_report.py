@@ -1,4 +1,4 @@
-"""Write the held-out KL evaluation as summary.json, records.json and report.md."""
+"""Write the held-out KL evaluation as summary.json, records.json, prompts.json and report.md."""
 
 from __future__ import annotations
 
@@ -75,7 +75,13 @@ def _table(summary: JsonObject) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_kl_report(output: PathInput, provenance: JsonObject, result: JsonObject) -> JsonObject:
+def write_kl_report(
+    output: PathInput,
+    provenance: JsonObject,
+    result: JsonObject,
+    prompts: list[JsonObject],
+) -> JsonObject:
+    """prompts are the selected prompts, saved so the report shows which ones were used."""
     destination = Path(output)
     if destination.exists():
         raise FileExistsError(f"Evaluation output already exists at {destination}.")
@@ -83,6 +89,10 @@ def write_kl_report(output: PathInput, provenance: JsonObject, result: JsonObjec
     expected = provenance["prompts"]["count"] - sum(result["skipped"].values())
     if len(records) != expected:
         raise ValueError("KL records do not match the selected prompts.")
+    if len(prompts) != provenance["prompts"]["count"] or not {
+        record["source_row_index"] for record in records
+    } <= {row["source_row_index"] for row in prompts}:
+        raise ValueError("The prompt list does not match the selected prompts.")
     summary = {
         "schema_version": 1,
         "metric": "kl(original || fine-tuned), nats per reply token",
@@ -104,7 +114,11 @@ def write_kl_report(output: PathInput, provenance: JsonObject, result: JsonObjec
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".kl-report-") as temporary:
         report = Path(temporary) / "report"
         report.mkdir()
-        for filename, data in (("summary.json", summary), ("records.json", records)):
+        for filename, data in (
+            ("summary.json", summary),
+            ("records.json", records),
+            ("prompts.json", prompts),
+        ):
             (report / filename).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         (report / "report.md").write_text(_table(summary), encoding="utf-8")
         report.rename(destination)

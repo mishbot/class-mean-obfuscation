@@ -241,8 +241,8 @@ change the defaults.
 
 Replace `--preflight-only` with `--output PATH` to run on a GPU. Both models are
 loaded together, which fits on the default T4. The report directory contains
-`summary.json`, `records.json` (per-prompt token KLs and likelihoods) and
-`report.md`. It reports:
+`summary.json`, `records.json` (per-prompt token KLs and likelihoods),
+`prompts.json` (the text of each scored prompt) and `report.md`. It reports:
 
 - KL per token with a 95% prompt-level bootstrap interval, weighted by tokens
 - the reverse KL(fine-tuned ‖ original)
