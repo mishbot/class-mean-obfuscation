@@ -1,0 +1,79 @@
+\documentclass{article}
+\usepackage{nips15submit_e,times}
+\usepackage[authoryear,round]{natbib}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,calc}
+
+% Visible marker for anything that is not done yet.
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+% Blue marks text added or rewritten from Peter's pipeline (review aid).
+% To turn it off before submission, redefine both as plain text:
+%   \renewcommand{\added}[1]{#1} and \renewenvironment{addedblock}{}{}
+\newcommand{\added}[1]{\textcolor{blue}{#1}}
+\newenvironment{addedblock}{\begingroup\color{blue}}{\endgroup}
+% Report v2 review aid: PURPLE marks text, tables and figures that are new or rewritten compared with
+% report v1 (v1's own blue spans, kept as in v1, still mean "added from Peter's pipeline").
+% To turn it off before submission, redefine: \renewcommand{\newc}[1]{#1} and \renewenvironment{newcblock}{}{}
+\definecolor{newcolor}{RGB}{128,0,128}
+\newcommand{\newc}[1]{\textcolor{newcolor}{#1}}
+\newenvironment{newcblock}{\begingroup\color{newcolor}}{\endgroup}
+% Visible comment for the team (red).
+\newcommand{\note}[1]{\textcolor{red}{\textbf{[NOTE: #1]}}}
+% Input a section file if it exists, otherwise leave a visible note.
+\newcommand{\inputsec}[1]{\IfFileExists{sections/#1.tex}{\input{sections/#1}}{\todo{section file #1.tex missing}}}
+
+\title{\newc{Can Class-Mean Obfuscation Protect Refusal}\\\newc{Against a Targeted Weight Edit?}}
+
+\author{
+Yahu Cong \quad Mihail Dimitrov \quad Luc Srinivasan Rathbun \quad Peter Van Donovan \\
+}
+
+% Submission version: draft colour marks are switched off.
+\renewcommand{\newc}[1]{#1}\renewenvironment{newcblock}{}{}
+\renewcommand{\added}[1]{#1}\renewenvironment{addedblock}{}{}
+
+\nipsfinalcopy % show author names (remove if the course requires anonymous submissions)
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\inputsec{abstract}
+\end{abstract}
+
+\section{Introduction}
+\inputsec{intro}
+
+\section{Related Work}
+\inputsec{related_work}
+
+\section{Method}\label{sec:method}
+\inputsec{method}
+
+\section{Experimental Setup}\label{sec:setup}
+\inputsec{setup}
+
+\section{Results}
+\inputsec{results}
+
+\section{Discussion}\label{sec:discussion}
+\inputsec{discussion}
+
+\small
+\bibliographystyle{plainnat}
+\bibliography{references}
+\normalsize
+
+\appendix
+\section{Appendix}
+\inputsec{appendix}
+
+\end{document}

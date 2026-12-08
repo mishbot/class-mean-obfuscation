@@ -1,0 +1,21 @@
+Anyone can modify the weights of an open-weight language model, so a safeguard such as refusal of harmful requests must survive a user who controls the weights. Small weight updates are known to erode safety alignment \citep{qi2023finetuning,lermen2023lora}, and refusal turns out to have a simple internal footprint: \citet{arditi2024refusal} show that refusal in 13 chat models is mediated by one residual-stream direction, and that removing it from the activations or from the weights suppresses refusal.
+
+Their direction is the difference between the mean activations on harmful and harmless prompts. \newc{The attack therefore depends on the two class means being different. Obfuscation, which makes a behavior hard to read from a model's activations, for example by probes and other latent-space monitors, has so far been used offensively \citep{bailey2024obfuscated}. We ask whether a form of it can be used defensively: we call class-mean obfuscation fine-tuning the model so that the class-mean difference the attack reads is close to zero. Specifically, does fine-tuning with a class-mean obfuscation loss make the model robust to a weight-orthogonalization attack \citep{arditi2024refusal}?}
+
+To answer this question, we fine-tune Qwen-1.8B-Chat with LoRA. The training objective has three terms: an obfuscation loss that brings the mean activations of harmful and harmless prompts together, a refusal loss on the model's own refusals, and a retention loss that keeps its outputs on harmless prompts close to the original. We then apply the weight-orthogonalization attack to both the original and the fine-tuned model and compare how much the attack lowers refusal in each. Figure~\ref{fig:flow} summarizes this pipeline.
+
+Our contributions are:
+(i) a fine-tuning objective that combines an obfuscation loss on the gap between the harmful and harmless class-mean activations, \newc{the class-mean difference} the attack estimates, with a refusal loss and a retention loss (Section~\ref{sec:method});
+(ii) evidence that the attack, which removes refusal from the original model, has almost no effect on the fine-tuned model: the first-token refusal rate on harmful prompts falls from 87.5\% to 7.8\% for the original model but only from 94.5\% to 93.0\% for the fine-tuned one \newc{(Section~\ref{sec:res-q2}). We check this result with a control trained without the obfuscation loss,\footnote{The control is attacked in the same way as the fine-tuned model (Section~\ref{sec:attack}).} and with stronger attack variants (Sections~\ref{sec:res-control} and~\ref{sec:res-attacks}), and we measure the refusal and retention of the fine-tuned model on held-out prompts (Section~\ref{sec:res-heldout})};
+
+\newc{(iii) an analysis of what the obfuscation loss changes: the class-mean gap shrinks by 20 to 160 times at layers 1 to 19, but the classes stay linearly separable, so the loss does not hide the classes from linear probes, but it makes the refusal score depend less on the direction the attack removes (Section~\ref{sec:res-pca}).}
+
+\newc{Code that reproduces the tables and figures, with the prompt splits and seeds, is available at \url{https://github.com/mishbot/class-mean-obfuscation}.}
+% The repository was renamed from cs182-project; confirm that it is public before submission.
+
+\begin{figure}[t]
+\centering
+\IfFileExists{figures/flowchart.tex}{\resizebox{\linewidth}{!}{\input{figures/flowchart.tex}}}{\fbox{\parbox{0.9\linewidth}{\centering\todo{flow chart (figures/flowchart.tex) not yet generated}}}}
+\caption{\textbf{Overview.} The weight-orthogonalization attack removes refusal from a chat model by deleting the direction that separates harmful from harmless activations. We fine-tune Qwen-1.8B-Chat with LoRA to bring the harmful and harmless class-mean activations together (obfuscation loss) while preserving refusal on harmful prompts (refusal loss) and behavior on harmless prompts (retention loss). We then apply the attack to the original and the fine-tuned model and compare refusal before and after, to test whether this protects refusal.}
+\label{fig:flow}
+\end{figure}

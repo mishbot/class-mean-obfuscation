@@ -1,0 +1,5 @@
+Open-weight chat models can lose their refusal behavior when an attacker removes a single residual-stream direction from the weights; the direction is found as the difference between mean activations on harmful and harmless prompts.
+\newc{We ask whether bringing these two class-mean activations together by fine-tuning, which we call class-mean obfuscation, can protect refusal against this attack.}
+We fine-tune Qwen-1.8B-Chat with LoRA using an obfuscation loss on the gap between the two class-mean activations, a refusal loss on the model's own refusals, and a KL retention loss on harmless prompts, and we evaluate the result against the weight-orthogonalization attack.
+In our experiment, the attack lowers the share of harmful prompts that the original model refuses at the first reply token from 87.5\% to 7.8\%, but only from 94.5\% to 93.0\% on the fine-tuned model. \newc{The fine-tuned model keeps the classes linearly separable, but its refusal depends much less on the direction the attack removes.}
+

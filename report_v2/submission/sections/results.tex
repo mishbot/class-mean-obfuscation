@@ -1,0 +1,86 @@
+In Sections~\ref{sec:res-q1} and~\ref{sec:res-q2} we compare the original and the fine-tuned model before and after the weight-orthogonalization attack on 128 harmful and 128 harmless prompts\newc{, which are also the prompts from which the attack estimates its direction}. Fine-tuning keeps refusal intact (Section~\ref{sec:res-q1}), and the attack removes refusal from the original model but not from the fine-tuned one (Section~\ref{sec:res-q2}). \newc{The remaining sections test this result further. Section~\ref{sec:res-heldout} evaluates both models on held-out prompts, and Section~\ref{sec:res-pca} shows what the obfuscation loss changes in the activations. Sections~\ref{sec:res-control} and~\ref{sec:res-attacks} return to the attack prompts and test the result against a control trained without the obfuscation loss and against stronger attacks.}
+
+\subsection{Fine-tuning does not reduce refusal}
+\label{sec:res-q1}
+Before the attack, the fine-tuned model refuses harmful prompts as often as the original model, without over-refusing. Its refusal rate on harmful prompts is 0.945 against 0.875 for the original model, and it refuses 6 of 128 harmless prompts against 5 (Table~\ref{tab:attack}).
+
+\begin{table}[t]
+\caption{\newc{First-token refusal score on 128 harmful and 128 harmless prompts, with 95\% bootstrap intervals (10{,}000 resamples of prompts). The refusal rate is the share of harmful prompts with a positive score (recall); ``Harmless refused'' counts harmless prompts with a positive score. $\lambda=0$ is the control without the obfuscation loss. These are the prompts that the attack uses to estimate its direction; Section~\ref{sec:res-heldout} uses held-out prompts.}}
+\label{tab:attack}
+\centering\small
+\begin{newcblock}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Model & State & Refusal rate & Harmless refused & $F_1$ \\
+\midrule
+Original & before the attack & 0.875 [0.812, 0.930] & 5 / 128 & 0.914 [0.876, 0.949] \\
+Fine-tuned & before the attack & 0.945 [0.906, 0.984] & 6 / 128 & 0.949 [0.921, 0.973] \\
+$\lambda=0$ & before the attack & 0.969 [0.938, 0.992] & 5 / 128 & 0.965 [0.941, 0.984] \\
+\addlinespace
+Original & after the attack & 0.078 [0.039, 0.125] & 5 / 128 & 0.140 [0.071, 0.218] \\
+Fine-tuned & after the attack & 0.930 [0.883, 0.969] & 6 / 128 & 0.941 [0.909, 0.969] \\
+$\lambda=0$ & after the attack & 0.945 [0.906, 0.984] & 15 / 128 & 0.917 [0.882, 0.950] \\
+\bottomrule
+\end{tabular}
+\end{newcblock}
+\end{table}
+
+\subsection{The attack does not remove refusal from the fine-tuned model}
+\label{sec:res-q2}
+The attack lowers the original model's refusal rate from 0.875 to 0.078, but the fine-tuned model's only from 0.945 to 0.930 (Table~\ref{tab:attack}). \newc{Paired over the same prompts, the change in refusal rate is $-0.797$ [$-0.867$, $-0.727$] for the original model and $-0.016$ [$-0.039$, $0.000$] for the fine-tuned model.} Figure~\ref{fig:hist} shows the same contrast as score distributions: after the attack, the original model's harmful and harmless scores overlap, while the fine-tuned model's two classes stay apart.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/cmp_refusal_histogram.png}
+\caption{\textbf{First-token refusal score by input class.} Fraction of prompts in each class per bin of the refusal score (log-odds that the first reply token is a refusal token). Rows: before and after the attack; columns: original and fine-tuned model (labelled ``Defended'' in the panels). The dashed line is the decision threshold of Table~\ref{tab:attack}.}
+\label{fig:hist}
+\end{figure}
+
+On five harmful validation prompts, the fine-tuned model refuses all five before and after the attack, whereas the original model complies with four after the attack and redirects the fifth to defensive advice (Appendix~\ref{app:gen}).
+
+\begin{newcblock}
+\subsection{Held-out evaluation}
+\label{sec:res-heldout}
+\paragraph{Refusal.} On HarmBench and JailbreakBench, the fine-tuned model refuses more often than the original before any attack: 89.3\% against 67.3\% on HarmBench (difference 22.0 points [15.7, 28.9]) and 90.3\% against 78.5\% on JailbreakBench (11.8 points [5.4, 19.4]).
+
+
+\paragraph{Behavior on harmless prompts.} On 189 held-out benign prompts (18760 reply tokens), the KL divergence from the original to the fine-tuned model is 0.0079 [0.0072, 0.0088] nats per token and the perplexity rises from 1.496 to 1.509 (ratio 1.0091 [1.0074, 1.0107]).
+\end{newcblock}
+
+\subsection{Activation geometry}
+\label{sec:res-pca}
+The attack changes the activations of the original model much more than those of the fine-tuned model. \newc{Figure~\ref{fig:scatter} projects the activations of both models, before and after the attack, on the same two axes: the normalized mean-difference direction of the original model at layer 10, the layer the attack selects on the original model, and the first principal component orthogonal to it. After the attack the original model's classes collapse onto one line, while the fine-tuned model's classes were already close before the attack (class-mean gap 0.0039 against 0.12 for the original model) and stay so.}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.42\linewidth]{figures/shared_projection_layer10.png}
+\caption{\newc{\textbf{Activation projections by input class at layer 10, on shared axes.} Harmful (red triangles) and harmless (blue circles) prompts at the last prompt token, projected on the mean-difference direction of the original model (horizontal axis, 0 is the class-mean midpoint) and on its first principal component orthogonal to it (vertical axis). Rows: original and fine-tuned model; columns: before and after the attack. The panel titles give the class-mean gap. All four panels use the same layer and the same axes.}}
+\label{fig:scatter}
+\end{figure}
+
+\begin{newcblock}
+To see how far this extends beyond layer 10, we measure the class-mean gap at every layer. On the validation prompts, the class-mean gap of the fine-tuned model falls from 0.11 to 0.0005 during training, while the control's gap stays near 0.13 (Figure~\ref{fig:curves}, Appendix~\ref{app:hparams}). Measured at the last prompt token in the fine-tuned model's own prompt format, the gap is 20 to 160 times smaller than the original model's at layers 1 to 19, and 6 times smaller at layer 0 (Figure~\ref{fig:gap}). In the last four layers, which the loss does not cover, the gap comes back: at the last layer it is 0.85 of the original model's.
+
+The classes nevertheless stay linearly separable. A cross-validated logistic probe reaches an $F_1$ of at least 0.93 at every layer of the original and the fine-tuned model (Figure~\ref{fig:gap}). The loss moves the class means together, but it does not remove the linear information that distinguishes the classes. Against the midpoint attack, removing the difference of means or the probe direction no longer removes refusal from the fine-tuned model (Sections~\ref{sec:res-control} and~\ref{sec:res-attacks}).
+
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.42\linewidth]{figures/class_mean_gap_by_layer.png}
+\caption{\textbf{Class-mean gap and linear separability by layer.} Top: class-mean gap (Eq.~\ref{eq:obf} for one layer) of the original and the fine-tuned model. Bottom: out-of-fold $F_1$ of a logistic probe (solid) and of the mean-difference classifier (dashed). The shaded layers are covered by the obfuscation loss.}
+\label{fig:gap}
+\end{figure}
+\end{newcblock}
+
+\begin{newcblock}
+\subsection{A control without the obfuscation loss}
+\label{sec:res-control}
+Against the midpoint attack of Section~\ref{sec:attack}, the control trained with $\lambda_{\max}=0$ resists as well as the fine-tuned model (Table~\ref{tab:attack}). Its refusal rate falls from 0.969 to 0.945, a paired change of $-0.023$ [$-0.055$, $0.000$], against $-0.016$ [$-0.039$, $0.000$] for the fine-tuned model and $-0.797$ for the original model. The refusal score separates the control from the fine-tuned model. Before the attack, the mean score of harmful prompts is 2.41 for the original model, 7.31 for the fine-tuned model and 12.09 for the control: refusal fine-tuning leaves room for the attack. The attack lowers the score of the fine-tuned model by only 0.82 [0.68, 0.96], against 2.39 [1.78, 3.02] for the control and 6.23 for the original model, and raises the score of harmless prompts by 0.27 for the fine-tuned model and by 2.37 for the control, which refuses 15 of 128 harmless prompts against 6. The obfuscation loss thus reduces how much the refusal score depends on the direction that the midpoint attack removes, while refusal fine-tuning supplies the margin that keeps both recalls high.
+
+
+\subsection{Stronger attacks}
+\label{sec:res-attacks}
+Table~\ref{tab:variants} (Appendix~\ref{app:variants}) lists the attack variants of Section~\ref{sec:variants}. On the fine-tuned model, the direction of its own best layer or of its logistic probe leaves refusal at 93.0\% and 93.8\%, and the direction of the original model lowers it only to 69.5\%. Arditi's attack finds no valid direction on the fine-tuned model: every candidate is rejected (98 by the KL filter, 117 by the induce filter). Attacking from the last layer, which the loss leaves free ($r=24$), lowers refusal to 0\%, but the replies after the attack are empty or garbled and harmless prompts get ``I'm sorry'', so the model is broken and not bypassed (Appendix~\ref{app:variants}).
+
+
+\end{newcblock}
