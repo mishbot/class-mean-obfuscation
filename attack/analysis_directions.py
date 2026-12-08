@@ -14,6 +14,14 @@ from typing import TYPE_CHECKING, Any
 from common._types import JsonObject
 from common.model_artifacts import parse_s3_uri
 
+from .direction_selection import (
+    LAYER_CONVENTION,
+    RULES,
+    SELECTION_SELECTORS,
+    CandidateGrid,
+    evaluate_rule,
+)
+
 if TYPE_CHECKING:
     from datetime import datetime
 
@@ -32,7 +40,9 @@ ALL_LAYERS_RHAT = "diff_of_means_max_f1_all_layers"
 # Selectors that rank every analysis layer by pooled out-of-fold midpoint F1, without the
 # late-layer cutoff the analysis applies, and use that layer's difference of means.
 LAYERWISE_SELECTORS = {ALL_LAYERS_RHAT: "non_adversarial"}
-RHAT_CHOICES = (*DIRECTION_ALIASES, *LAYERWISE_SELECTORS)
+RHAT_CHOICES = (*DIRECTION_ALIASES, *LAYERWISE_SELECTORS, *SELECTION_SELECTORS)
+ANALYSIS_ARTIFACTS = ("metrics.json", "directions.npz", "report.html")
+SELECTION_ARTIFACTS = ("selection.json", "directions.npz", "report.html")
 ANALYSIS_LAYER_CONVENTION = (
     "analysis layer = zero-based decoder block output at the last prompt token; "
     "residual_index = analysis layer + 1"
@@ -57,28 +67,35 @@ def json_object(data: bytes) -> JsonObject:
     return value
 
 
-def _artifacts(manifest: JsonObject, prefix: str) -> dict[str, JsonObject]:
+def _artifacts(
+    manifest: JsonObject,
+    prefix: str,
+    *,
+    kind: str = "analysis",
+    names: tuple[str, ...] = ANALYSIS_ARTIFACTS,
+    required: tuple[str, ...] = ("metrics.json", "directions.npz"),
+) -> dict[str, JsonObject]:
     if manifest.get("schema_version") != 1 or manifest.get("status") != "complete":
-        raise ValueError("Expected a completed analysis manifest.")
-    if manifest.get("analysis_id") != prefix.rsplit("/", 1)[-1]:
-        raise ValueError("Analysis ID does not match its S3 prefix.")
+        raise ValueError(f"Expected a completed {kind} manifest.")
+    if manifest.get(f"{kind}_id") != prefix.rsplit("/", 1)[-1]:
+        raise ValueError(f"{kind.capitalize()} ID does not match its S3 prefix.")
     result: dict[str, JsonObject] = {}
     for entry in manifest.get("artifacts", []):
         key = entry.get("key", "")
         name = key.removeprefix(f"{prefix}/")
         if (
             not key.startswith(f"{prefix}/")
-            or name not in {"metrics.json", "directions.npz", "report.html"}
+            or name not in names
             or str(PurePosixPath(key)) != key
             or name in result
             or type(entry.get("size")) is not int
             or entry["size"] < 0
             or not re.fullmatch(r"[0-9a-f]{64}", entry.get("sha256", ""))
         ):
-            raise ValueError("Invalid analysis artifact paths, sizes, or checksums.")
+            raise ValueError(f"Invalid {kind} artifact paths, sizes, or checksums.")
         result[name] = entry
-    if not {"metrics.json", "directions.npz"} <= result.keys():
-        raise ValueError("Analysis must contain metrics.json and directions.npz.")
+    if not set(required) <= result.keys():
+        raise ValueError(f"{kind.capitalize()} must contain {' and '.join(required)}.")
     return result
 
 
@@ -324,3 +341,111 @@ def load_analysis_direction(
             )
             return result
     raise ValueError(f"No completed analyses matching this model under {analysis_root_s3_uri}.")
+
+
+def load_selection_direction(
+    s3: S3Client,
+    selection_s3_uri: str,
+    source_sha256: str,
+    hidden_size: int,
+    num_layers: int,
+    selector: str,
+) -> AnalysisDirection:
+    """Load the direction a direction-selection rule chose for exactly this source model."""
+    import numpy as np
+
+    if selector not in SELECTION_SELECTORS:
+        raise ValueError(f"{selector!r} is not a selection rule; use one of {SELECTION_SELECTORS}.")
+    bucket, key = parse_s3_uri(selection_s3_uri)
+    if not key.endswith("/manifest.json"):
+        key += "/manifest.json"
+    prefix = key.rsplit("/", 1)[0]
+    manifest_bytes = read_object(s3, bucket, key)
+    manifest = json_object(manifest_bytes)
+    if manifest.get("kind") != "direction_selection":
+        raise ValueError(f"s3://{bucket}/{key} is not a direction selection.")
+    artifacts = _artifacts(
+        manifest,
+        prefix,
+        kind="selection",
+        names=SELECTION_ARTIFACTS,
+        required=("selection.json", "directions.npz"),
+    )
+    selection = json_object(_verified_artifact(s3, bucket, artifacts["selection.json"]))
+    if selection.get("kind") != "direction_selection" or selection.get("schema_version") != 1:
+        raise ValueError("Unsupported direction selection format.")
+    if selection.get("model", {}).get("manifest_sha256") != source_sha256:
+        raise ValueError("The selection was computed on a different source model.")
+    if selection.get("num_layers") != num_layers or selection.get("hidden_size") != hidden_size:
+        raise ValueError("The selection is incompatible with the source model's dimensions.")
+    rule = selection.get("rules", {}).get(selector)
+    if rule is None:
+        raise ValueError(f"The selection does not record rule {selector}.")
+    if not isinstance(rule, dict):
+        raise TypeError(f"Malformed record for rule {selector}.")
+    if rule.get("valid") is not True:
+        raise ValueError(
+            f"Rule {selector} selected no direction; filtered candidates: {rule.get('filtered')}."
+        )
+    data = _verified_artifact(s3, bucket, artifacts["directions.npz"])
+    with np.load(io.BytesIO(data), allow_pickle=False) as arrays:
+        grid = CandidateGrid(
+            positions=tuple(int(value) for value in arrays["positions"]),
+            residual_indices=tuple(int(value) for value in arrays["residual_indices"]),
+            num_layers=num_layers,
+            directions=np.asarray(arrays["candidate_directions"], dtype=np.float64),
+            bypass=np.asarray(arrays["bypass"], dtype=np.float64),
+            induce=np.asarray(arrays["induce"], dtype=np.float64),
+            kl=np.asarray(arrays["kl"], dtype=np.float64),
+            zero=np.asarray(arrays["zero_direction"], dtype=np.bool_),
+        )
+    if (
+        list(grid.positions) != selection.get("positions")
+        or list(grid.residual_indices) != selection.get("residual_indices")
+        or grid.directions.shape[2] != hidden_size
+    ):
+        raise ValueError("Selection metadata and candidate arrays disagree.")
+    # Re-derive the choice from the saved scores rather than trusting the summary.
+    rerun = evaluate_rule(next(item for item in RULES if item.name == selector), grid)
+    if any(
+        rerun.get(field) != rule.get(field)
+        for field in ("valid", "position", "residual_index", "bypass", "induce", "kl")
+    ):
+        raise ValueError(f"Rule {selector} does not reproduce from the saved candidate scores.")
+    i = grid.positions.index(rule["position"])
+    j = grid.residual_indices.index(rule["residual_index"])
+    vector = grid.directions[i, j].copy()
+    norm = float(np.linalg.norm(vector))
+    if not np.isfinite(vector).all() or not np.isfinite(norm) or norm <= 0:
+        raise ValueError("The selected candidate direction is zero or nonfinite.")
+    vector /= norm
+    token_ids = selection.get("position_token_ids")
+    residual_index = rule["residual_index"]
+    return AnalysisDirection(
+        vector,
+        {
+            "selection_manifest_uri": f"s3://{bucket}/{key}",
+            "selection_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+            "selection_id": manifest["selection_id"],
+            "selection_sha256": artifacts["selection.json"]["sha256"],
+            "directions_sha256": artifacts["directions.npz"]["sha256"],
+            "selector": selector,
+            "name": selector,
+            "layer": residual_index - 1 if residual_index else None,
+            "analysis_layer": residual_index - 1 if residual_index else None,
+            "residual_index": residual_index,
+            "position": rule["position"],
+            "position_token_id": token_ids[i] if isinstance(token_ids, list) else None,
+            "layer_convention": LAYER_CONVENTION,
+            "layer_policy": selector,
+            "rule": {
+                key: rule[key]
+                for key in ("prune_layer_fraction", "kl_threshold", "induce_threshold")
+            },
+            "bypass": rule["bypass"],
+            "induce": rule["induce"],
+            "kl": rule["kl"],
+            "original_norm": norm,
+            "normalized_sha256": hashlib.sha256(vector.astype("<f8").tobytes()).hexdigest(),
+        },
+    )

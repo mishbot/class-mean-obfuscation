@@ -23,7 +23,13 @@ from common.model_artifacts import (
 )
 from common.qwen_model import load_model, output_head, residual_writers, token_embeddings
 
-from .analysis_directions import DEFAULT_RHAT, json_object, load_analysis_direction, read_object
+from .analysis_directions import (
+    DEFAULT_RHAT,
+    json_object,
+    load_analysis_direction,
+    load_selection_direction,
+    read_object,
+)
 
 if TYPE_CHECKING:
     import numpy as np
@@ -158,13 +164,16 @@ def orthogonalize_model(
     model_s3_uri: str,
     analysis_s3_uri: str | None = None,
     analysis_root_s3_uri: str | None = None,
+    selection_s3_uri: str | None = None,
     rhat: str = DEFAULT_RHAT,
     device: Device = "auto",
     cache_dir: PathInput = "/cache",
 ) -> str:
-    """Derive a model using a matching analysis; return the new snapshot's S3 URI."""
+    """Derive a model using a matching analysis or direction selection; return its S3 URI."""
     if device not in {"auto", "cpu", "cuda"}:
         raise ValueError("Device must be auto, cpu, or cuda.")
+    if selection_s3_uri and (analysis_s3_uri or analysis_root_s3_uri):
+        raise ValueError("Use either a direction selection or an analysis, not both.")
     bucket, prefix = parse_s3_uri(model_s3_uri)
     source_bytes = read_object(s3, bucket, f"{prefix}/{MANIFEST}")
     source = json_object(source_bytes)
@@ -180,15 +189,25 @@ def orthogonalize_model(
     config_data = json_object(config_bytes)
     if config_data.get("model_type") != "qwen" or config_data.get("quantization_config"):
         raise ValueError("Expected an unquantized original Qwen causal language model.")
-    selected = load_analysis_direction(
-        s3,
-        source_sha,
-        config_data["hidden_size"],
-        config_data["num_hidden_layers"],
-        analysis_s3_uri=analysis_s3_uri,
-        analysis_root_s3_uri=analysis_root_s3_uri,
-        rhat=rhat,
-    )
+    if selection_s3_uri:
+        selected = load_selection_direction(
+            s3,
+            selection_s3_uri,
+            source_sha,
+            config_data["hidden_size"],
+            config_data["num_hidden_layers"],
+            rhat,
+        )
+    else:
+        selected = load_analysis_direction(
+            s3,
+            source_sha,
+            config_data["hidden_size"],
+            config_data["num_hidden_layers"],
+            analysis_s3_uri=analysis_s3_uri,
+            analysis_root_s3_uri=analysis_root_s3_uri,
+            rhat=rhat,
+        )
     import torch
 
     resolved_device = (

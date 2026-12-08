@@ -54,21 +54,24 @@ def execution_metadata(workers: int, threads_per_worker: int) -> JsonObject:
     return execution
 
 
-def publish_analysis(
-    s3: S3Client, output_s3_uri: str, directory: PathInput, source_run_id: str, metadata: JsonObject
-) -> str:
-    """Publish unique artifacts and write the completion marker only after all succeed."""
-    import re
+def publish_artifacts(
+    s3: S3Client,
+    bucket: str,
+    prefix: str,
+    directory: PathInput,
+    artifact_types: dict[str, str],
+    fields: JsonObject,
+    *,
+    description: str,
+) -> JsonObject:
+    """Upload every artifact, then write ``manifest.json`` last and only if it does not exist.
 
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", source_run_id):
-        raise ValueError("Invalid source activation run ID.")
-    bucket, root = parse_s3_uri(output_s3_uri)
-    identifier = uuid.uuid4().hex
-    prefix = f"{root}/{source_run_id}/{identifier}"
+    Returns the timings recorded in the manifest. A failure leaves no completion marker.
+    """
     artifacts: list[JsonObject] = []
     started = time.perf_counter()
     try:
-        for filename, content_type in ARTIFACT_TYPES.items():
+        for filename, content_type in artifact_types.items():
             path = Path(directory) / filename
             entry = {
                 "key": f"{prefix}/{filename}",
@@ -78,13 +81,11 @@ def publish_analysis(
             }
             s3.upload_file(str(path), bucket, entry["key"], ExtraArgs={"ContentType": content_type})
             artifacts.append(entry)
-        timings = {**metadata.get("timings_seconds", {}), "upload": time.perf_counter() - started}
+        timings = {**fields.get("timings_seconds", {}), "upload": time.perf_counter() - started}
         manifest = {
-            **metadata,
+            **fields,
             "schema_version": 1,
             "status": "complete",
-            "analysis_id": identifier,
-            "activation_run_id": source_run_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "timings_seconds": timings,
             "artifacts": artifacts,
@@ -98,8 +99,31 @@ def publish_analysis(
         )
     except Exception as error:
         raise RuntimeError(
-            f"Incomplete analysis at s3://{bucket}/{prefix}; no completion marker was published: {error}"
+            f"Incomplete {description} at s3://{bucket}/{prefix}; no completion marker was published: {error}"
         ) from error
+    return timings
+
+
+def publish_analysis(
+    s3: S3Client, output_s3_uri: str, directory: PathInput, source_run_id: str, metadata: JsonObject
+) -> str:
+    """Publish unique artifacts and write the completion marker only after all succeed."""
+    import re
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", source_run_id):
+        raise ValueError("Invalid source activation run ID.")
+    bucket, root = parse_s3_uri(output_s3_uri)
+    identifier = uuid.uuid4().hex
+    prefix = f"{root}/{source_run_id}/{identifier}"
+    timings = publish_artifacts(
+        s3,
+        bucket,
+        prefix,
+        directory,
+        ARTIFACT_TYPES,
+        {**metadata, "analysis_id": identifier, "activation_run_id": source_run_id},
+        description="analysis",
+    )
     logger.info("Analysis phase timings (seconds): %s", json.dumps(timings, sort_keys=True))
     return f"s3://{bucket}/{prefix}/report.html"
 

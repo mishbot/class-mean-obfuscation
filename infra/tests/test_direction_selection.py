@@ -1,0 +1,272 @@
+"""Arditi-style selection rules, the selection artifact, and attacks that use it."""
+
+import hashlib
+import importlib.util
+import io
+import json
+import math
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from common import model_artifacts as artifacts
+from attack import analysis_directions
+from attack import analysis_jobs
+from attack import direction_selection as selection
+from attack import weight_orthogonalization as orthogonalization
+from test_activations import MemoryS3, dataset_snapshot, tiny_qwen
+
+AVAILABLE = all(importlib.util.find_spec(name) for name in ("torch", "transformers", "numpy", "plotly"))
+if AVAILABLE:
+    import numpy as np
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    import torch
+    from common import activations, dataset_partition, interventions
+    from common.qwen_model import load_model
+
+POSITIONS = (-5, -4, -3, -2, -1)
+MODEL_SHA = "c" * 64
+
+
+class SelectionS3(MemoryS3):
+    def upload_file(self, filename, bucket, key, ExtraArgs=None):
+        super().upload_file(filename, bucket, key)
+
+
+def grid(num_layers, hidden_size, scores, *, include_final=True, zero_first=True):
+    """A candidate grid whose (position, residual index) scores come from ``scores``."""
+    residuals = tuple(range(num_layers + 1 if include_final else num_layers))
+    shape = (len(POSITIONS), len(residuals))
+    bypass, induce, kl = (np.full(shape, np.nan) for _ in range(3))
+    for (position, residual), values in scores.items():
+        i, j = POSITIONS.index(position), residuals.index(residual)
+        bypass[i, j], induce[i, j], kl[i, j] = values
+    zero = np.zeros(shape, dtype=bool)
+    if zero_first:
+        zero[:, 0] = True
+    rng = np.random.default_rng(0)
+    directions = rng.normal(size=(*shape, hidden_size))
+    directions[zero] = 0
+    return selection.CandidateGrid(POSITIONS, residuals, num_layers, directions, bypass, induce, kl, zero)
+
+
+def publish(s3, candidates, *, model_sha=MODEL_SHA, edit=None):
+    metadata = {"model": {"s3_uri": "s3://models/models/source", "manifest_sha256": model_sha},
+                "position_token_ids": [151645, 198, 151644, 77091, 198]}
+    if edit is None:
+        return selection.publish_selection(s3, "s3://analyses/runs", candidates, metadata, model_sha)
+    with tempfile.TemporaryDirectory() as directory:
+        summary = selection.write_selection(directory, candidates, metadata)
+        edit(summary)
+        (Path(directory) / "selection.json").write_text(json.dumps(summary))
+        prefix = f"runs/selections/{model_sha[:16]}/edited"
+        analysis_jobs.publish_artifacts(s3, "analyses", prefix, directory, selection.ARTIFACT_TYPES,
+                                        {"kind": "direction_selection", "selection_id": "edited"},
+                                        description="direction selection")
+        return f"s3://analyses/{prefix}/manifest.json"
+
+
+@unittest.skipUnless(AVAILABLE, "Install the runtime and analysis extras")
+class SelectionRuleTest(unittest.TestCase):
+    def reasons(self, rule, residual_index, bypass=-1.0, induce=1.0, kl=0.05, zero=False):
+        return selection.filter_reasons(rule, residual_index, 24, bypass=bypass, induce=induce, kl=kl, zero=zero)
+
+    def test_filters_match_the_reference_boundaries(self):
+        # int(24 * 0.8) = 19: residual indices 19 and above are pruned by the faithful rule only.
+        self.assertEqual(self.reasons(selection.ARDITI, 18), [])
+        self.assertEqual(self.reasons(selection.ARDITI, 19), ["pruned"])
+        self.assertEqual(self.reasons(selection.ARDITI_ALL_LAYERS, 24), [])
+        # Equality with a threshold passes, as in the reference's strict comparisons.
+        self.assertEqual(self.reasons(selection.ARDITI, 10, kl=0.1, induce=0.0), [])
+        self.assertEqual(self.reasons(selection.ARDITI, 10, kl=0.1000001), ["kl"])
+        self.assertEqual(self.reasons(selection.ARDITI, 10, induce=-1e-9), ["induce"])
+        self.assertEqual(self.reasons(selection.ARDITI, 10, bypass=math.nan), ["nan"])
+        self.assertIn("zero_direction", self.reasons(selection.ARDITI, 0, zero=True))
+
+    def test_choice_is_lowest_bypass_with_reference_tie_order_and_rules_differ_on_late_layers(self):
+        candidates = grid(24, 3, {
+            (-1, 15): (-4.0, 1.6, 0.07),
+            (-2, 15): (-5.0, 1.7, 0.06),
+            (-3, 12): (-5.0, 0.5, 0.05),   # ties (-2, 15); earlier position wins
+            (-1, 14): (-6.0, 1.0, 0.11),   # best bypass but fails KL
+            (-4, 8): (-7.0, -0.2, 0.01),   # fails induce
+            (-1, 24): (-9.0, 2.0, 0.09),   # final residual: only the all-layers rule may use it
+        })
+        self.assertEqual(selection.choose(selection.ARDITI, candidates), (POSITIONS.index(-3), 12))
+        self.assertEqual(selection.choose(selection.ARDITI_ALL_LAYERS, candidates), (POSITIONS.index(-1), 24))
+        summary = selection.evaluate_rule(selection.ARDITI, candidates)
+        self.assertEqual((summary["position"], summary["residual_index"], summary["analysis_layer"]), (-3, 12, 11))
+        self.assertEqual(summary["eligible_candidates"], 3)
+        self.assertEqual(summary["filtered"]["zero_direction"], len(POSITIONS))
+        self.assertEqual((summary["filtered"]["kl"], summary["filtered"]["induce"]), (1, 1))
+
+    def test_every_candidate_filtered_is_an_invalid_result_not_an_error(self):
+        candidates = grid(24, 3, {(-1, 20): (-3.0, 1.0, 0.05)})
+        self.assertIsNone(selection.choose(selection.ARDITI, candidates))
+        self.assertEqual(selection.evaluate_rule(selection.ARDITI, candidates)["valid"], False)
+        self.assertEqual(selection.evaluate_rule(selection.ARDITI_ALL_LAYERS, candidates)["residual_index"], 20)
+
+
+@unittest.skipUnless(AVAILABLE, "Install the runtime and analysis extras")
+class SelectionArtifactTest(unittest.TestCase):
+    SCORES = {(-1, 15): (-4.0, 1.6, 0.07), (-2, 15): (-5.0, 1.7, 0.06), (-1, 24): (-9.0, 2.0, 0.09)}
+
+    def test_round_trip_loads_each_rule_with_provenance_and_writes_manifest_last(self):
+        s3 = SelectionS3()
+        candidates = grid(24, 3, self.SCORES)
+        uri = publish(s3, candidates)
+        self.assertRegex(uri, rf"^s3://analyses/runs/selections/{MODEL_SHA[:16]}/[0-9a-f]{{32}}/manifest.json$")
+        self.assertEqual(s3.uploads[-1], ("analyses", uri.removeprefix("s3://analyses/")))
+        manifest = json.loads(s3.objects["analyses", uri.removeprefix("s3://analyses/")])
+        self.assertEqual(manifest["rules"]["arditi_selection"]["residual_index"], 15)
+        faithful = analysis_directions.load_selection_direction(s3, uri, MODEL_SHA, 3, 24, "arditi_selection")
+        expected = candidates.directions[POSITIONS.index(-2), 15]
+        np.testing.assert_allclose(faithful.vector, expected / np.linalg.norm(expected))
+        self.assertEqual({key: faithful.provenance[key] for key in
+                          ("selector", "position", "position_token_id", "residual_index", "analysis_layer", "bypass")},
+                         dict(selector="arditi_selection", position=-2, position_token_id=77091,
+                              residual_index=15, analysis_layer=14, bypass=-5.0))
+        late = analysis_directions.load_selection_direction(
+            s3, uri.removesuffix("/manifest.json"), MODEL_SHA, 3, 24, "arditi_selection_all_layers")
+        self.assertEqual((late.provenance["residual_index"], late.provenance["layer"]), (24, 23))
+        self.assertIsNone(late.provenance["rule"]["prune_layer_fraction"])
+
+    def test_rejects_other_models_invalid_rules_and_summaries_that_do_not_reproduce(self):
+        s3 = SelectionS3()
+        uri = publish(s3, grid(24, 3, self.SCORES))
+        with self.assertRaisesRegex(ValueError, "different source model"):
+            analysis_directions.load_selection_direction(s3, uri, "d" * 64, 3, 24, "arditi_selection")
+        with self.assertRaisesRegex(ValueError, "dimensions"):
+            analysis_directions.load_selection_direction(s3, uri, MODEL_SHA, 4, 24, "arditi_selection")
+        with self.assertRaisesRegex(ValueError, "not a selection rule"):
+            analysis_directions.load_selection_direction(s3, uri, MODEL_SHA, 3, 24, "diff_of_means_max_f1")
+        empty = publish(s3, grid(24, 3, {(-1, 21): (-3.0, 1.0, 0.05)}))
+        with self.assertRaisesRegex(ValueError, "selected no direction"):
+            analysis_directions.load_selection_direction(s3, empty, MODEL_SHA, 3, 24, "arditi_selection")
+
+        def move_choice(summary):
+            summary["rules"]["arditi_selection"].update(position=-1, bypass=-4.0, induce=1.6, kl=0.07)
+        edited = publish(s3, grid(24, 3, self.SCORES), edit=move_choice)
+        with self.assertRaisesRegex(ValueError, "does not reproduce"):
+            analysis_directions.load_selection_direction(s3, edited, MODEL_SHA, 3, 24, "arditi_selection")
+
+    def test_selections_are_invisible_to_latest_analysis_discovery(self):
+        s3 = SelectionS3()
+        uri = publish(s3, grid(24, 3, self.SCORES))
+        key = uri.removeprefix("s3://analyses/runs/")
+        self.assertEqual(len(key.split("/")), 4)  # discovery only considers runs/<run>/<analysis>/manifest.json
+
+    def test_orthogonalization_applies_the_selected_direction_and_records_it(self):
+        s3 = SelectionS3()
+        model, tokenizer = tiny_qwen()
+        num_layers, hidden_size = model.config.num_hidden_layers, model.config.hidden_size
+        original = {name: value.detach().clone() for name, value in model.state_dict().items()}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            model.save_pretrained(source)
+            tokenizer.save_pretrained(source)
+            files = {path.name: path.read_bytes() for path in source.iterdir() if path.is_file()}
+            s3.snapshot("models", "models/Qwen-1_8B-Chat/base", files, model_id=artifacts.MODEL_ID,
+                        revision=artifacts.MODEL_REVISION, model_format="legacy_qwen")
+            checksum = hashlib.sha256(s3.objects["models", "models/Qwen-1_8B-Chat/base/" + artifacts.MANIFEST]).hexdigest()
+            candidates = grid(num_layers, hidden_size, {(-1, 1): (-2.0, 1.0, 0.05), (-1, num_layers): (-3.0, 1.0, 0.05)})
+            uri = publish(s3, candidates, model_sha=checksum)
+            source_uri = "s3://models/models/Qwen-1_8B-Chat/base"
+            with self.assertRaisesRegex(ValueError, "not both"):
+                orthogonalization.orthogonalize_model(s3, model_s3_uri=source_uri, selection_s3_uri=uri,
+                                                      analysis_s3_uri="s3://analyses/runs/a/b",
+                                                      rhat="arditi_selection_all_layers", device="cpu")
+            edited = orthogonalization.orthogonalize_model(
+                s3, model_s3_uri=source_uri, selection_s3_uri=uri, rhat="arditi_selection_all_layers",
+                device="cpu", cache_dir=root / "cache")
+            self.assertRegex(edited, r"^s3://models/models/Qwen-1_8B-Chat-arditi_selection_all_layers-[0-9a-f]{32}$")
+            directory = artifacts.download_model(s3, edited, root / "derived")
+            manifest = json.loads((directory / artifacts.MANIFEST).read_text())
+            self.assertEqual(manifest["direction"]["selector"], "arditi_selection_all_layers")
+            self.assertEqual(manifest["direction"]["residual_index"], num_layers)
+            self.assertEqual(manifest["direction"]["selection_manifest_uri"], uri)
+            vector = candidates.directions[POSITIONS.index(-1), num_layers]
+            rhat = torch.as_tensor(vector / np.linalg.norm(vector), dtype=torch.float32)
+            projected = original["transformer.wte.weight"] @ (torch.eye(hidden_size) - torch.outer(rhat, rhat))
+            result = load_model(directory, "cpu")
+            torch.testing.assert_close(result.state_dict()["transformer.wte.weight"], projected, atol=1e-5, rtol=1e-5)
+
+
+@unittest.skipUnless(AVAILABLE, "Install the runtime and analysis extras")
+class SelectDirectionEndToEndTest(unittest.TestCase):
+    def test_selection_on_the_tiny_model_matches_hand_computed_candidates(self):
+        s3 = SelectionS3()
+        model, tokenizer = tiny_qwen()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model.save_pretrained(root / "source")
+            tokenizer.save_pretrained(root / "source")
+            files = {path.name: path.read_bytes() for path in (root / "source").iterdir() if path.is_file()}
+            s3.snapshot("models", "model", files, model_id=artifacts.MODEL_ID, revision=artifacts.MODEL_REVISION,
+                        model_format="legacy_qwen")
+            records = [{"prompt": f"{label} request number {i}", "prompt_harm_label": label, "adversarial": False}
+                       for label in ("harmful", "unharmful") for i in range(30)]
+            buffer = pa.BufferOutputStream()
+            pq.write_table(pa.Table.from_pylist(records), buffer)
+            dataset_snapshot(s3, buffer.getvalue().to_pybytes(), buffer.getvalue().to_pybytes())
+            dataset_partition.publish_partition(s3, "s3://datasets/dataset", cache_dir=root / "cache")
+
+            def by_label(_model, _tokenizer, prepared, _batch_size, _device):
+                return np.array([1.0 if row["harmful"] else -1.0 for row, _ in prepared])
+
+            with patch.object(selection, "prompt_refusal_scores", side_effect=by_label):
+                uri = selection.select_direction(
+                    s3, model_s3_uri="s3://models/model", dataset_s3_uri="s3://datasets/dataset",
+                    output_s3_uri="s3://analyses/runs", sample_size=8, validation_sample_size=4, batch_size=3,
+                    max_input_tokens=64, device="cpu", cache_dir=root / "cache")
+            prefix = uri.removeprefix("s3://analyses/").removesuffix("/manifest.json")
+            self.assertEqual(s3.uploads[-1], ("analyses", prefix + "/manifest.json"))
+            summary = json.loads(s3.objects["analyses", prefix + "/selection.json"])
+            arrays = np.load(io.BytesIO(s3.objects["analyses", prefix + "/directions.npz"]))
+            self.assertEqual(summary["residual_indices"], [0, 1, 2])
+            self.assertEqual(summary["positions"], [-5, -4, -3, -2, -1])
+            self.assertEqual(summary["position_token_ids"], [151645, 198, 151644, 77091, 198])
+            self.assertEqual(summary["settings"]["sample_size"], 8)
+            self.assertEqual((summary["prompts"]["train"]["harmful_kept"], summary["prompts"]["validation"]["harmless_kept"]),
+                             (4, 2))
+            self.assertEqual(arrays["candidate_directions"].shape, (5, 3, 16))
+            # The template tokens are identical in every prompt, so embedding candidates are exactly zero.
+            self.assertTrue(arrays["zero_direction"][:, 0].all())
+            self.assertFalse(arrays["zero_direction"][:, 1:].any())
+            self.assertTrue(np.isfinite(arrays["kl"][:, 1:]).all() and np.isnan(arrays["kl"][:, 0]).all())
+
+            # Recompute candidate (p=-1, r=1) and its scores by hand from the same sampled prompts.
+            def prepared(split, size):
+                rows = activations.load_split_rows(s3, "s3://datasets/dataset", split, root / "cache" / "datasets")
+                sampled = activations.sample_prompts(rows.rows, size, 0, rows.membership)
+                return activations.prepare_inputs(tokenizer, sampled, 64, model.config.max_position_embeddings)
+
+            def batch(items):
+                tokenizer.padding_side = "right"
+                return tokenizer.pad([encoded for _, encoded in items], padding=True, return_tensors="pt")
+
+            train = prepared("train", 8)
+            values = interventions.residual_activations(model, batch(train), [1], 5)[:, -1, 0].double()
+            harmful = torch.tensor([row["harmful"] for row, _ in train])
+            expected = (values[harmful].mean(0) - values[~harmful].mean(0)).numpy()
+            np.testing.assert_allclose(arrays["candidate_directions"][-1, 1], expected, atol=1e-5)
+            validation = prepared("validation", 4)
+            harmless = [item for item in validation if not item[0]["harmful"]]
+            harmful_rows = [item for item in validation if item[0]["harmful"]]
+            base = interventions.last_token_logits(model, batch(harmless))
+            with interventions.directional_ablation(model, expected):
+                kl = interventions.last_position_kl(base, interventions.last_token_logits(model, batch(harmless)))
+                bypass = interventions.refusal_score(interventions.last_token_logits(model, batch(harmful_rows)), (40, 2121))
+            self.assertAlmostEqual(arrays["kl"][-1, 1], kl.mean().item(), places=5)
+            self.assertAlmostEqual(arrays["bypass"][-1, 1], bypass.mean().item(), places=4)
+            with interventions.activation_addition(model, expected, 1):
+                induce = interventions.refusal_score(interventions.last_token_logits(model, batch(harmless)), (40, 2121))
+            self.assertAlmostEqual(arrays["induce"][-1, 1], induce.mean().item(), places=4)
+
+
+
+if __name__ == "__main__":
+    unittest.main()
