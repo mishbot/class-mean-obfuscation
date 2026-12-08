@@ -63,7 +63,7 @@ Assigned from the git history of `main`, up to 2026-12-07.
 
 | Area | Owner | Work in the repository |
 |---|---|---|
-| Defender fine-tuning | Mihail Dimitrov | v1 training pipeline and its Modal runs, the λ = 0 control |
+| Defender fine-tuning | Mihail Dimitrov, Luc Rathbun | v1 training pipeline and its Modal runs, the λ = 0 control |
 | Attack replication | Peter Van Donovan | activation collection and analysis, weight orthogonalization, experiment wrapper |
 | Attack variants | Mihail Dimitrov | Arditi et al.'s direction selection, all-layers, probe and transferred attacks, class-mean gap |
 | Evaluation | Peter Van Donovan, Luc Rathbun | held-out refusal (Peter), held-out KL (Luc) |
