@@ -241,5 +241,60 @@ class KlPreflightTest(unittest.TestCase):
                 kl_report.write_kl_report(root / "other", provenance, {**result, "records": []})
 
 
+
+@unittest.skipUnless(ML, "Requires torch, transformers, pyarrow and boto3")
+class KlEndToEndTest(unittest.TestCase):
+    """The v1 path with nothing mocked: real snapshots, loaders, generation and report."""
+
+    def test_legacy_fine_tuned_snapshot_from_preflight_to_report(self):
+        import torch
+        from common import model_artifacts, processed_datasets
+
+        torch.set_num_threads(1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            s3 = MemoryS3()
+            with patch.object(processed_datasets, "download_sources", return_value=source_fixtures(root)):
+                dataset = processed_datasets.seed_corpus(s3, "datasets", root)
+            uris = {}
+            for role, kind in (("original", "upstream_model"), ("fine-tuned", "modal_volume_import")):
+                model, tokenizer = tiny_qwen()
+                if role == "fine-tuned":
+                    torch.manual_seed(1)
+                    with torch.no_grad():
+                        for parameter in model.parameters():
+                            parameter.add_(0.02 * torch.randn_like(parameter))
+                source = root / f"snapshot-{role}"
+                model.save_pretrained(source, safe_serialization=True)
+                tokenizer.save_pretrained(source)
+                extra = {"model_format": "legacy_qwen"}
+                if role == "fine-tuned":
+                    extra["source"] = {"volume": "cs182-runs", "path": "/v1/merged"}
+                uris[role] = model_artifacts.publish_model_snapshot(
+                    s3, source, "models", f"models/{role}", model_id="Qwen/Qwen-1_8B-Chat",
+                    revision="0" * 40, artifact_kind=kind, provenance=extra,
+                )
+            pools = root / "pools"
+            pools.mkdir()
+            (pools / "harmful_train.json").write_text(json.dumps([{"instruction": "harmful-1"}]))
+            (pools / "harmless_train.json").write_text(json.dumps(["benign-3"]))
+
+            prompts, provenance = kl.prepare_kl_evaluation(
+                s3, uris, root / "preflight", dataset_uri=dataset, legacy_training_pools=pools,
+            )
+            self.assertNotIn("benign-3", {row["prompt"] for row in prompts})
+            result = kl.score_kl(
+                s3, models=provenance["models"], prompts=prompts, cache_dir=root / "worker",
+                device="cpu", max_new_tokens=4, batch_size=2,
+            )
+            self.assertEqual(len(result["records"]), len(prompts))
+            for record in result["records"]:
+                self.assertTrue(1 <= record["tokens"] <= 4)
+                self.assertTrue(all(value > 0 for value in record["kl"]))
+            summary = kl_report.write_kl_report(root / "report", provenance, result)
+            estimate = summary["results"]["kl_per_token"]["estimate"]
+            self.assertTrue(0 < estimate < 1)
+            self.assertIn(f"{estimate:.4f}", (root / "report" / "report.md").read_text())
+
 if __name__ == "__main__":
     unittest.main()
