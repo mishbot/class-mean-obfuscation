@@ -10,6 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from attack.activation_comparison import (
+    attacked_layer,
     comparison_figures,
     comparison_tex,
     load_panels,
@@ -87,14 +88,19 @@ def main() -> int:
                     print("Skipping adversarial figures because some analyses omit that group.",
                           file=sys.stderr)
                 continue
-            before = [
-                load_panels(metrics, directions, group, model)[0]
-                for metrics, directions, model in artifacts[:2]
-            ]
-            after = [
-                load_panels(metrics, directions, group, model, fixed_layer=baseline.layer)
-                for baseline, (metrics, directions, model) in zip(before, artifacts[2:], strict=True)
-            ]
+            before, after = [], []
+            for (metrics, directions, model), (edited_metrics, edited_directions, edited_model) in zip(
+                artifacts[:2], artifacts[2:], strict=True
+            ):
+                # Compare the layer the attack's direction came from; older or embedding-layer
+                # directions fall back to the pre-attack midpoint winner, as before.
+                layer = attacked_layer(edited_metrics)
+                if layer is None:
+                    layer = load_panels(metrics, directions, group, model)[0].layer
+                before.append(load_panels(metrics, directions, group, model, fixed_layer=layer)[0])
+                after.append(
+                    load_panels(edited_metrics, edited_directions, group, edited_model, fixed_layer=layer)
+                )
             fixed, reselected = zip(*after, strict=True)
             groups[group] = [*before, *fixed, *reselected]
         output.mkdir(parents=True, exist_ok=True)

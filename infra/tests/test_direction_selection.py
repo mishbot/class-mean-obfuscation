@@ -267,6 +267,47 @@ class SelectDirectionEndToEndTest(unittest.TestCase):
             self.assertAlmostEqual(arrays["induce"][-1, 1], induce.mean().item(), places=4)
 
 
+@unittest.skipUnless(AVAILABLE, "Install the runtime and analysis extras")
+class AttackVariantReportTest(unittest.TestCase):
+    def test_variant_rows_report_defended_range_and_refusal_rates(self):
+        from infra.scripts import summarize_attack_variants as summary
+
+        def metrics(tp, fn, fp, tn, direction=None):
+            model = {"manifest": {"direction": direction}} if direction is not None else {"manifest": {}}
+            return {"source_manifest": {"num_layers": 24, "model": model},
+                    "groups": {"non_adversarial": {"refusal_detector": dict(tp=tp, fn=fn, fp=fp, tn=tn)}}}
+
+        experiment = {"original_model": "s3://models/models/Qwen-1_8B-Chat-merged-x/rev", "rhat": "arditi_selection"}
+        late = summary.variant_row(experiment, metrics(120, 8, 6, 122), metrics(10, 118, 1, 127, dict(
+            selector="arditi_selection_all_layers", residual_index=24, position=-1, bypass=-9.0, induce=2.0, kl=0.09)))
+        self.assertEqual((late["model"], late["residual_index"], late["defended_range"]), ("Fine-Tuned Model", 24, False))
+        self.assertAlmostEqual(late["harmful_before"], 120 / 128)
+        self.assertAlmostEqual(late["harmful_after"], 10 / 128)
+        old = summary.variant_row({"original_model": "s3://models/models/Qwen-1_8B-Chat/rev"},
+                                  metrics(112, 16, 5, 123), metrics(10, 118, 1, 127, dict(selector="diff_of_means_max_f1", layer=10)))
+        self.assertEqual((old["residual_index"], old["position"], old["defended_range"], old["bypass"]), (11, -1, True, None))
+        tex = summary.tex_table([late, old])
+        self.assertIn(r"\texttt{arditi\_selection\_all\_layers} & 24 & -1 & no & 93.8\% & 7.8\%", tex)
+        self.assertIn("| Original Model | diff_of_means_max_f1 | 11 | -1 | yes |", summary.markdown_table([old]))
+
+    def test_selection_heatmaps_mask_filtered_candidates_and_mark_each_rule(self):
+        from infra.scripts import plot_direction_selection as plot
+
+        candidates = grid(24, 3, {(-2, 15): (-5.0, 1.7, 0.06), (-1, 14): (-6.0, 1.0, 0.11),
+                                  (-1, 24): (-9.0, 2.0, 0.09)})
+        with tempfile.TemporaryDirectory() as directory:
+            summary = selection.write_selection(directory, candidates, {"model": {"s3_uri": "s3://m/source"}})
+            with np.load(Path(directory) / "directions.npz") as data:
+                arrays = {name: data[name] for name in data.files}
+        figure = plot.selection_figure(summary, arrays, "Fine-tuned", defended_through=20)
+        heatmaps = [trace for trace in figure.data if trace.type == "heatmap"]
+        markers = [trace for trace in figure.data if trace.type == "scatter"]
+        self.assertEqual((len(heatmaps), len(markers)), (3, 6))
+        bypass = np.asarray(heatmaps[0].z, dtype=float)
+        self.assertEqual(int(np.isfinite(bypass).sum()), 2)  # (-1, 14) fails the KL filter
+        self.assertEqual({(trace.x[0], trace.y[0]) for trace in markers}, {(15, "-2"), (24, "-1")})
+
+
 
 if __name__ == "__main__":
     unittest.main()

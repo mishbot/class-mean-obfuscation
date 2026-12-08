@@ -145,5 +145,51 @@ class ScatterplotRegenerationTest(unittest.TestCase):
             self.assertEqual([item[1] for item in written[2:]], [[2.0], [2.0]])
 
 
+
+class AttackedLayerRegenerationTest(unittest.TestCase):
+    def run_script(self, direction):
+        from unittest.mock import MagicMock
+
+        from infra.scripts import regenerate_experiment_scatterplots as script
+
+        experiment = {
+            "experiment_id": "abc123",
+            "original_model": "s3://models/models/Qwen-1_8B-Chat/rev",
+            "stages": {"original_analysis": {"status": "complete"},
+                       "orthogonalized_analysis": {"status": "complete"}},
+            "original_analysis": "s3://analyses/runs/original/a/report.html",
+            "orthogonalized_analysis": "s3://analyses/runs/edited/b/report.html",
+        }
+        before = {"groups": {"non_adversarial": {"best_layers": {"midpoint": [11]}}}}
+        after = {"groups": {"non_adversarial": {"best_layers": {"midpoint": [12]}}},
+                 "source_manifest": {"model": {"manifest": {"direction": direction}}}}
+        calls = []
+
+        def render(metrics, directions, output_dir, *, name_prefix, fixed_layers=None):
+            calls.append((name_prefix, fixed_layers))
+            return []
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            path.write_text(json.dumps(experiment))
+            with patch("sys.argv", ["regenerate", str(path), "--output-root", directory]), \
+                    patch("boto3.Session", return_value=MagicMock()), \
+                    patch.object(script, "download_analysis_plot_artifacts",
+                                 side_effect=lambda s3, uri: (before if "/original/" in uri else after, b"")), \
+                    patch.object(script, "render_scatterplot_pngs", side_effect=render):
+                self.assertEqual(script.main(), 0)
+        return calls
+
+    def test_variant_plots_the_attacked_layer_before_and_after_the_attack(self):
+        calls = self.run_script({"analysis_layer": 23, "layer": 23})
+        self.assertIn(("originalqwen", {"non_adversarial": 23}), calls)
+        self.assertIn(("originalqwen_orthogonalized", {"non_adversarial": 23}), calls)
+
+    def test_default_rule_keeps_the_pre_attack_winner_without_an_extra_plot(self):
+        calls = self.run_script({"layer": 11})
+        self.assertNotIn(("originalqwen", {"non_adversarial": 11}), calls)
+        self.assertIn(("originalqwen_orthogonalized", {"non_adversarial": 11}), calls)
+
+
 if __name__ == "__main__":
     unittest.main()

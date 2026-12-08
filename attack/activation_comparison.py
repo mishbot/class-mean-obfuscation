@@ -17,7 +17,11 @@ if TYPE_CHECKING:
 
 MODEL_NAMES = tuple(MODEL_LABELS[role] for role in MODEL_ROLES)
 MODEL_STATES = ("Before attack", "After attack")
-LAYER_STAGES = ("Before attack (selected)", "After attack (same)", "After attack (reselected)")
+LAYER_STAGES = (
+    "Before attack (attacked layer)",
+    "After attack (attacked layer)",
+    "After attack (reselected)",
+)
 FIGURE_NAMES = ("scatter_by_class", "scatter_by_refusal_metric", "refusal_histogram")
 CLASSES = (
     (True, "Harmful", "#dc2626", "triangle-up"),
@@ -34,6 +38,21 @@ def validate_model_role(uri: str, *, expected: ModelRole) -> None:
         raise ValueError(f"{label} checkpoint has an invalid original_model: {error}") from error
     if actual != expected:
         raise ValueError(f"{label} checkpoint original_model is classified as {actual}: {uri}")
+
+
+def attacked_layer(metrics: JsonObject) -> int | None:
+    """Analysis layer of the direction removed from the model this analysis was run on.
+
+    A post-attack analysis carries the orthogonalized model's manifest, whose direction
+    provenance records ``analysis_layer`` (a block output; None for an embedding direction) or,
+    in models from before that field existed, ``layer``. Returns None when neither applies.
+    """
+    manifest = metrics.get("source_manifest", {}).get("model", {}).get("manifest", {})
+    direction = manifest.get("direction") if isinstance(manifest, dict) else None
+    if not isinstance(direction, dict):
+        return None
+    layer = direction["analysis_layer"] if "analysis_layer" in direction else direction.get("layer")
+    return layer if type(layer) is int else None
 
 
 @dataclass(frozen=True)
@@ -227,7 +246,7 @@ def comparison_tex(groups: dict[str, list[Panel]]) -> str:
 The left column shows the {MODEL_NAMES[0]} and the right column shows the
 {MODEL_NAMES[1]}. The attack is weight orthogonalization, following
 the intervention described by \cite[Sec.~4.1]{{arditi2024}}.
-Each scatterplot compares the selected layer before the attack, the same layer
+Each scatterplot compares the layer whose direction the attack removed, before and
 after the attack, and the layer reselected after the attack. The refusal
 histograms show one panel per model before and after the attack.""",
     ]
@@ -239,8 +258,10 @@ histograms show one panel per model before and after the attack.""",
         r"The vertical axis projects the centered activation onto the first principal component "
         r"of the residual after removing its component along that direction. Residual PCA and "
         r"ranking layers by cross-validated midpoint-classifier F1 are choices of this project. "
-        r"Each model selects its best layer before and after the attack, using the earliest "
-        r"layer on ties. The middle row holds the layer index fixed and refits the projection "
+        r"The top two rows show the analysis layer of the direction the attack removed (its "
+        r"residual index minus one, at the last prompt token), before and after the attack; for "
+        r"the default rule this is the best midpoint-F1 layer, earliest on ties. The bottom row "
+        r"reselects the best midpoint-F1 layer after the attack. The middle row refits the projection "
         r"using post-attack activations. All panels use axes fitted to the displayed snapshot and layer. "
         r"The common axis limits make the scales comparable across panels."
     )
