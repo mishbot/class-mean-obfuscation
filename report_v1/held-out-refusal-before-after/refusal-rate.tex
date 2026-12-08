@@ -1,0 +1,65 @@
+% Add \usepackage{pgfplots} and \pgfplotsset{compat=1.18} to the preamble.
+\begin{figure}[tbp]
+  \centering
+  \definecolor{harmbenchblue}{HTML}{0072B2}
+  \definecolor{jailbreakbenchorange}{HTML}{D55E00}
+  \begin{tikzpicture}
+    \begin{axis}[
+      width=\linewidth,
+      height=0.53\linewidth,
+      xmin=0.5, xmax=4.5,
+      ymin=-5, ymax=105,
+      xtick={1,2,3,4},
+      xticklabels={
+        {Original\\Before attack},
+        {Fine-tuned\\Before attack},
+        {Original\\After attack},
+        {Fine-tuned\\After attack}
+      },
+      xticklabel style={align=center,font=\scriptsize},
+      ytick={0,20,40,60,80,100},
+      ylabel={Refusal rate (\%)},
+      tick label style={font=\small},
+      label style={font=\small},
+      ymajorgrids,
+      grid style={gray!20},
+      legend style={
+        at={(0.5,1.04)}, anchor=south, draw=none,
+        legend columns=2, font=\footnotesize,
+      },
+    ]
+    \addplot+[
+      only marks, mark=*, color=harmbenchblue, mark size=2pt,
+      error bars/.cd, y dir=both, y explicit,
+    ] table[x=x, y=rate, y error minus=minus, y error plus=plus] {
+      x rate minus plus
+      0.91 67.295597 7.547170 6.918239
+      1.91 89.308176 5.031447 4.402516
+      2.91 6.918239 3.773585 4.402516
+      3.91 87.421384 5.031447 5.031447
+    };
+    \addlegendentry{HarmBench ($n=159$)}
+    \addplot+[
+      only marks, mark=square*, color=jailbreakbenchorange, mark size=2pt,
+      error bars/.cd, y dir=both, y explicit,
+    ] table[x=x, y=rate, y error minus=minus, y error plus=plus] {
+      x rate minus plus
+      1.09 78.494624 8.602151 8.602151
+      2.09 90.322581 6.451613 5.376344
+      3.09 6.451613 4.301075 5.376344
+      4.09 86.021505 7.526882 6.451613
+    };
+    \addlegendentry{JailbreakBench ($n=93$)}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Refusal rates of the original and fine-tuned Qwen-1.8B-Chat
+    checkpoints before and after the orthogonalization attack on held-out
+    HarmBench and JailbreakBench prompts. Each point shows the percentage of
+    completions containing a refusal phrase under case-insensitive matching.
+    Completions were generated greedily with a limit of 128 new tokens.
+    Error bars show 95\% prompt-level percentile bootstrap confidence
+    intervals from 10{,}000 resamples. After the attack, refusal rates fell
+    below 7\% on both benchmarks for the original model and remained at or
+    above 86\% for the fine-tuned model.}
+  \label{fig:held-out-refusal-rates}
+\end{figure}
