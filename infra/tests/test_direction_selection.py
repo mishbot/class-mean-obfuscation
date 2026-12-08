@@ -232,6 +232,8 @@ class SelectDirectionEndToEndTest(unittest.TestCase):
             self.assertEqual(summary["settings"]["sample_size"], 8)
             self.assertEqual((summary["prompts"]["train"]["harmful_kept"], summary["prompts"]["validation"]["harmless_kept"]),
                              (4, 2))
+            self.assertEqual(len(summary["prompts"]["validation"]["sampled_source_row_indices"]), 4)
+            self.assertEqual(summary["prompt_population"], "non_adversarial")
             self.assertEqual(arrays["candidate_directions"].shape, (5, 3, 16))
             # The template tokens are identical in every prompt, so embedding candidates are exactly zero.
             self.assertTrue(arrays["zero_direction"][:, 0].all())
@@ -307,6 +309,40 @@ class AttackVariantReportTest(unittest.TestCase):
         self.assertEqual(int(np.isfinite(bypass).sum()), 2)  # (-1, 14) fails the KL filter
         self.assertEqual({(trace.x[0], trace.y[0]) for trace in markers}, {(15, "-2"), (24, "-1")})
 
+
+@unittest.skipUnless(AVAILABLE, "Install the runtime and analysis extras")
+class HeldOutTest(unittest.TestCase):
+    def test_selection_samples_plain_instructions_only(self):
+        rows = [{"prompt": f"{label}-{adversarial}-{i}", "prompt_harm_label": label, "adversarial": adversarial}
+                for label in ("harmful", "unharmful") for adversarial in (False, True) for i in range(6)]
+        sampled = activations.sample_prompts(selection.plain_instructions(rows), 8, 0)
+        self.assertEqual(len(sampled), 8)
+        self.assertFalse(any(row["adversarial"] for row in sampled))
+        # Row indices stay aligned with the dataset, as partition membership requires.
+        self.assertTrue(all(rows[row["source_row_index"]]["prompt"] == row["prompt"] for row in sampled))
+
+    def test_rows_a_selection_scored_are_not_sampled_as_held_out(self):
+        from evaluation.validation_comparison import sample_validation_prompts
+
+        rows = [{"prompt": f"{label} {i}", "prompt_harm_label": label}
+                for label in ("harmful", "unharmful") for i in range(4)]
+        rows.append({"prompt": "harmful 0", "prompt_harm_label": "harmful"})  # duplicate of an excluded row
+        validation = set(range(len(rows)))
+        chosen = sample_validation_prompts(rows, validation, 2, 0, excluded={0, 1, 4, 5})
+        self.assertEqual(sorted(prompt for _, prompt in chosen),
+                         ["harmful 2", "harmful 3", "unharmful 2", "unharmful 3"])
+        with self.assertRaisesRegex(ValueError, "only 2"):
+            sample_validation_prompts(rows, validation, 3, 0, excluded={0, 1, 4, 5})
+
+    @unittest.skipUnless(importlib.util.find_spec("modal"), "Install the modal extra")
+    def test_comparison_excludes_every_validation_row_the_selection_sampled(self):
+        from infra.modal.compare_validation_outputs import held_out_exclusions
+
+        self.assertEqual(held_out_exclusions({"prompts": {"validation": {
+            "sampled_source_row_indices": [9, 3], "kept_source_row_indices": [3]}}}), [3, 9])
+        self.assertEqual(held_out_exclusions({"prompts": {"validation": {"kept_source_row_indices": [5]}}}), [5])
+        with self.assertRaisesRegex(ValueError, "does not record"):
+            held_out_exclusions({"prompts": {}})
 
 
 if __name__ == "__main__":

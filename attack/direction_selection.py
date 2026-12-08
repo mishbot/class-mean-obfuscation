@@ -400,6 +400,7 @@ def _kept(
             "the model's baseline refusal behaviour cannot support selection."
         )
     summary: JsonObject = {
+        "sampled_source_row_indices": sorted(item[0]["source_row_index"] for item in prepared),
         "harmful_sampled": sum(item[0]["harmful"] for item in prepared),
         "harmless_sampled": sum(not item[0]["harmful"] for item in prepared),
         "harmful_kept": len(harmful),
@@ -409,6 +410,15 @@ def _kept(
         ),
     }
     return harmful, harmless, summary
+
+
+def plain_instructions(rows: Sequence[JsonObject]) -> list[JsonObject]:
+    """Blank adversarial (jailbreak) rows, keeping row indices aligned with the partition.
+
+    Arditi et al. estimate and score directions on plain instructions only, as the analysis
+    selectors do with their non-adversarial group.
+    """
+    return [row if row.get("adversarial") is False else {} for row in rows]
 
 
 def candidate_means(
@@ -544,9 +554,9 @@ def select_direction(
     validation = load_split_rows(
         s3, dataset_s3_uri, "validation", cache / "datasets", partition_s3_uri
     )
-    train_rows = sample_prompts(train.rows, sample_size, seed, train.membership)
+    train_rows = sample_prompts(plain_instructions(train.rows), sample_size, seed, train.membership)
     validation_rows = sample_prompts(
-        validation.rows, validation_sample_size, seed, validation.membership
+        plain_instructions(validation.rows), validation_sample_size, seed, validation.membership
     )
     model_dir = download_model(s3, model_s3_uri, cache / "models")
     config = load_local_model_config(model_dir)
@@ -636,6 +646,7 @@ def select_direction(
         },
         "position_token_ids": eoi,
         "refusal_token_ids": list(REFUSAL_TOKEN_IDS),
+        "prompt_population": "non_adversarial",
         "prompts": {split: summary for split, (_, _, summary) in kept.items()},
         "timings_seconds": {
             "load": loaded - started,

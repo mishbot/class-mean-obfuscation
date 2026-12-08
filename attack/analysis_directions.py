@@ -343,6 +343,24 @@ def load_analysis_direction(
     raise ValueError(f"No completed analyses matching this model under {analysis_root_s3_uri}.")
 
 
+def load_selection_summary(s3: S3Client, selection_s3_uri: str) -> JsonObject:
+    """The checksum-verified ``selection.json`` of a published direction selection."""
+    bucket, key = parse_s3_uri(selection_s3_uri)
+    if not key.endswith("/manifest.json"):
+        key += "/manifest.json"
+    manifest = json_object(read_object(s3, bucket, key))
+    if manifest.get("kind") != "direction_selection":
+        raise ValueError(f"s3://{bucket}/{key} is not a direction selection.")
+    artifacts = _artifacts(
+        manifest,
+        key.rsplit("/", 1)[0],
+        kind="selection",
+        names=SELECTION_ARTIFACTS,
+        required=("selection.json", "directions.npz"),
+    )
+    return json_object(_verified_artifact(s3, bucket, artifacts["selection.json"]))
+
+
 def load_selection_direction(
     s3: S3Client,
     selection_s3_uri: str,
