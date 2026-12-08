@@ -204,6 +204,30 @@ class ActivationMathTest(unittest.TestCase):
         np.testing.assert_allclose(projection.coordinates, x[:, :2])
         self.assertAlmostEqual(projection.residual_explained_variance_ratio, 1)
 
+    def test_class_mean_gap_has_known_values_and_matches_the_defense_loss(self):
+        labels = np.array([True, True, False, False])
+        features = np.array([[3., 0.], [1., 0.], [0., 1.], [0., -1.]])
+        stats = analysis.class_mean_statistics(features, labels)
+        # ||(2, 0) - (0, 0)||^2 = 4; mean ||h||^2 is 5 (harmful) and 1 (harmless), so scale 3.
+        self.assertAlmostEqual(stats.gap, 4 / 3)
+        self.assertEqual((stats.difference_squared_norm, stats.mean_squared_norm), (4.0, 3.0))
+        self.assertEqual((stats.harmful_mean_norm, stats.harmless_mean_norm, stats.mean_norm), (2.0, 1.0, 1.5))
+        # Classes are weighted equally, as in the defense's balanced batches.
+        unbalanced = analysis.class_mean_statistics(np.array([[3., 0.], [3., 0.], [3., 0.], [0., 1.]]),
+                                                    np.array([True, True, True, False]))
+        self.assertAlmostEqual(unbalanced.mean_squared_norm, (9 + 1) / 2)
+        self.assertIsNone(analysis.class_mean_statistics(np.zeros((4, 2)), labels).gap)
+        if importlib.util.find_spec("torch"):
+            import torch
+            from defense.training_losses import mean_gap_loss
+
+            rng = np.random.default_rng(0)
+            harmful, harmless = rng.normal(1.0, 2.0, (8, 5)), rng.normal(-0.5, 1.5, (8, 5))
+            expected = mean_gap_loss(torch.tensor(harmful)[None, None], torch.tensor(harmless)[None, None])
+            stats = analysis.class_mean_statistics(np.vstack([harmful, harmless]),
+                                                   np.array([True] * 8 + [False] * 8))
+            self.assertAlmostEqual(stats.gap, expected.item(), places=10)
+
     def test_midpoint_boundary_and_metrics_have_known_values(self):
         training = np.array([[0., 0.], [2., 0.], [4., 0.], [6., 0.]])
         predictions = analysis.midpoint_predict(training, np.array([False, False, True, True]),
@@ -303,6 +327,11 @@ class ActivationMathTest(unittest.TestCase):
             self.assertFalse(summary['include_ridge'])
             self.assertEqual(summary['groups']['non_adversarial']['evaluation']
                              ['midpoint_layer_selection']['block_input_limit_exclusive'], 2)
+            layers = summary['groups']['non_adversarial']['layers']
+            self.assertGreater(layers[0]['class_mean_gap'], 0)
+            self.assertIsNone(layers[1]['class_mean_gap'])  # an all-zero layer has no defined gap
+            self.assertEqual(set(layers[0]['activation_norm']), {'mean', 'rms', 'harmful_mean', 'harmless_mean'})
+            self.assertIn('non_adversarial-class-mean-gap', text)
             with np.load(Path(directory)/"directions.npz", allow_pickle=False) as arrays:
                 self.assertNotIn('non_adversarial__refusal_predictions', arrays.files)
                 exported = dict(zip(arrays['selected_names'], arrays['selected_layers']))
@@ -311,6 +340,10 @@ class ActivationMathTest(unittest.TestCase):
                 np.testing.assert_allclose(arrays['non_adversarial__differences'][0], [8, 0, 0])
                 self.assertEqual(arrays['non_adversarial__logistic_predictions'].shape, (3, 20))
                 np.testing.assert_array_equal(arrays['non_adversarial__fold_ids'], result.groups[0].fold_ids)
+                gaps = arrays['non_adversarial__class_mean_gap']
+                self.assertAlmostEqual(float(gaps[0]), layers[0]['class_mean_gap'])
+                self.assertTrue(np.isnan(gaps[1]))
+                self.assertEqual(arrays['non_adversarial__mean_squared_norm'].shape, (3,))
 
 
 @unittest.skipUnless(AVAILABLE, "Install the analysis extra")
@@ -400,6 +433,92 @@ class RefusalAnalysisTest(unittest.TestCase):
         self.assertEqual(analysis.best_regression_layers(constant.groups[0]), [])
         self.assertFalse(analysis.selected_directions(constant)[2].valid)
         self.assertIsNone(constant.groups[0].layers[0].refusal_regression.r2)
+
+
+
+def load_plot_script():
+    """Load the figure script by path, so the test also runs when this file is run directly."""
+    path = Path(__file__).resolve().parents[1] / "scripts" / "plot_class_mean_gap.py"
+    spec = importlib.util.spec_from_file_location("plot_class_mean_gap_tests", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@unittest.skipUnless(AVAILABLE, "Install the analysis extra")
+class ClassMeanGapPlotTest(unittest.TestCase):
+    def test_rows_use_the_matching_analysis_and_the_figure_shades_defended_layers(self):
+        from types import SimpleNamespace
+
+        plot = load_plot_script()
+
+        labels = np.array([True, True, False, False, True])
+        layer = np.array([[3., 0.], [1., 0.], [0., 1.], [0., -1.], [9., 9.]])
+        run = SimpleNamespace(manifest_sha256="a" * 64, harmful=labels,
+                              adversarial=np.array([False, False, False, False, True]),
+                              activations=np.stack([layer, 2 * layer], axis=1))
+        metrics = {"manifest_sha256": "a" * 64, "groups": {"non_adversarial": {"layers": [
+            {"logistic": {"f1": 0.9}, "midpoint": {"f1": 0.8}}, {"logistic": {"f1": 1.0}, "midpoint": None}]}}}
+        rows = plot.layer_rows(run, metrics)
+        # The adversarial row is excluded; scaling activations leaves the normalized gap unchanged.
+        self.assertAlmostEqual(rows[0]["class_mean_gap"], 4 / 3)
+        self.assertAlmostEqual(rows[1]["class_mean_gap"], 4 / 3)
+        self.assertAlmostEqual(rows[1]["rms_norm"], 2 * 3 ** 0.5)
+        self.assertEqual((rows[1]["residual_index"], rows[1]["midpoint_f1"]), (2, None))
+        with self.assertRaisesRegex(ValueError, "not computed from this activation run"):
+            plot.layer_rows(run, {**metrics, "manifest_sha256": "b" * 64})
+        figure = plot.gap_figure({"Original Model": rows, "Fine-Tuned Model": rows}, defended_through=20)
+        self.assertEqual(len(figure.data), 6)
+        self.assertEqual({shape.x1 for shape in figure.layout.shapes}, {19.5})
+
+    def test_main_writes_one_labelled_series_per_experiment_and_refuses_duplicates(self):
+        import csv
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        plot = load_plot_script()
+
+        labels = np.array([True, False] * 4)
+        activations = np.random.default_rng(0).normal(size=(8, 24, 4))
+        runs = {f"s3://activations/runs/{name}/manifest.json": SimpleNamespace(
+            manifest_sha256=name * 64, harmful=labels, adversarial=np.zeros(8, dtype=bool),
+            activations=activations, manifest={"model_execution": {"prompt_format": "original-qwen-chatml-v1"}})
+            for name in ("a", "b")}
+        layer = {"logistic": {"f1": 0.99}, "midpoint": {"f1": 0.9}}
+        metrics = {f"s3://analyses/runs/{name}/x/report.html":
+                   {"manifest_sha256": name * 64, "groups": {"non_adversarial": {"layers": [layer] * 24}}}
+                   for name in ("a", "b")}
+        written = []
+        with tempfile.TemporaryDirectory() as directory:
+            paths = []
+            for name, model in (("a", "s3://m/models/Qwen-1_8B-Chat/r"), ("b", "s3://m/models/Qwen-1_8B-Chat-merged-x/r")):
+                path = Path(directory) / f"{name}.json"
+                path.write_text(json.dumps({
+                    "original_model": model, "original_activations": f"s3://activations/runs/{name}/manifest.json",
+                    "original_analysis": f"s3://analyses/runs/{name}/x/report.html"}))
+                paths.append(str(path))
+
+            def run(arguments):
+                with patch("sys.argv", ["plot", *arguments, "--output-dir", directory]), \
+                        patch("boto3.Session", return_value=MagicMock()), \
+                        patch.object(plot, "load_activation_run", side_effect=lambda s3, uri: runs[uri]), \
+                        patch.object(plot, "download_analysis_plot_artifacts",
+                                     side_effect=lambda s3, uri: (metrics[uri], b"")), \
+                        patch("kaleido.write_fig_from_object_sync",
+                              side_effect=lambda figures, **kwargs: written.extend(figures)), \
+                        patch("sys.stdout", new_callable=io.StringIO), patch("sys.stderr", new_callable=io.StringIO):
+                    return plot.main()
+
+            self.assertEqual(run(paths), 0)
+            with open(Path(directory) / "class-mean-gap-original.csv", newline="") as table:
+                rows = list(csv.DictReader(table))
+            self.assertEqual(len(rows), 48)
+            self.assertEqual({row["model"] for row in rows}, {"Original Model", "Fine-Tuned Model"})
+            self.assertEqual({row["prompt_format"] for row in rows}, {"original-qwen-chatml-v1"})
+            self.assertEqual({shape.x1 for shape in written[-1]["fig"].layout.shapes}, {19.5})
+            # Two experiments of the same model would overwrite each other: refuse them.
+            self.assertEqual(run([paths[1], paths[1]]), 1)
+            self.assertEqual(run([paths[1], paths[1], "--label", "rule A", "--label", "rule B"]), 0)
 
 
 if __name__ == "__main__":

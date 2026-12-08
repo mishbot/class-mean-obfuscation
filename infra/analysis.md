@@ -204,6 +204,36 @@ Per-group arrays are prefixed `non_adversarial__` or `adversarial__`:
 - `coordinates` `[layers, subgroup_rows, 2]`, out-of-fold classifier and regression
   predictions, and midpoint validity masks.
 - Subgroup source indices, labels, fold IDs, and refusal metrics.
+- `class_mean_gap` and `mean_squared_norm` `[layers]` (see below).
+
+Each layer in `metrics.json` also records `class_mean_gap` and `activation_norm`
+(`mean`, `rms`, `harmful_mean`, `harmless_mean`). The gap is the term of the defense's
+obfuscation loss (Eq. 5) for one layer at the last prompt token:
+`||mu_harmful - mu_harmless||^2` divided by the mean `||h||^2`, with harmful and harmless
+rows weighted equally as in the defense's balanced training batches. It is null when every
+activation is zero. The defense averages this term over the 5 end-of-instruction tokens
+and its own training template; the legacy v1 model was trained without a system prompt,
+while collection uses the prompt format recorded in
+`evaluation.class_mean_gap.prompt_format`. Compare gaps across analyses, not with the
+training-time `gap_val` or `L_obf` logs. The report plots
+it next to the RMS activation norm, so a gap that shrinks only because activations grew
+is visible. A small gap with a high out-of-fold logistic F1 means the classes remain
+linearly separable even though their means nearly coincide.
+
+To compare models layer by layer, plot the gap beside the out-of-fold probe and
+mean-difference F1. The script computes the gap from each experiment's saved
+activation run, so it also covers analyses made before the gap was recorded:
+
+```bash
+uv run --locked --extra analysis python infra/scripts/plot_class_mean_gap.py \
+  reports/activations/original-experiment-ID.json reports/activations/fine-tuned-experiment-ID.json
+```
+
+Each experiment is one series. Experiments of the same model need `--label`, one per
+experiment, in order.
+
+It writes PNG, HTML and CSV files to `report_v1/images/class-mean-gap/`, shading the
+layers the defense obfuscates. `--stage orthogonalized` uses the post-attack runs.
 
 Decoder layers and original Parquet indices are zero-based. Excluded groups have
 no per-group arrays; top-level input metadata still describes the source run.
