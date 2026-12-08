@@ -9,7 +9,7 @@ import logging
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from common._types import JsonObject
 from common.model_artifacts import parse_s3_uri
@@ -28,6 +28,15 @@ DIRECTION_ALIASES = {
     "logistic_max_f1": "non_adversarial_logistic",
     "refusal_regression_max_r2": "non_adversarial_refusal",
 }
+ALL_LAYERS_RHAT = "diff_of_means_max_f1_all_layers"
+# Selectors that rank every analysis layer by pooled out-of-fold midpoint F1, without the
+# late-layer cutoff the analysis applies, and use that layer's difference of means.
+LAYERWISE_SELECTORS = {ALL_LAYERS_RHAT: "non_adversarial"}
+RHAT_CHOICES = (*DIRECTION_ALIASES, *LAYERWISE_SELECTORS)
+ANALYSIS_LAYER_CONVENTION = (
+    "analysis layer = zero-based decoder block output at the last prompt token; "
+    "residual_index = analysis layer + 1"
+)
 
 
 @dataclass(frozen=True)
@@ -102,50 +111,17 @@ def _direction_from_analysis(
     source = metrics.get("source_manifest", {}).get("model", {})
     if source.get("manifest_sha256") != source_sha256:
         return None
-    name = DIRECTION_ALIASES.get(selector, selector)
     data = _verified_artifact(s3, bucket, artifacts["directions.npz"])
+    group = LAYERWISE_SELECTORS.get(selector)
     with np.load(io.BytesIO(data), allow_pickle=False) as arrays:
-        names = arrays["selected_names"]
-        layers, valid, directions = (
-            arrays[key] for key in ("selected_layers", "selected_valid", "selected_directions")
-        )
-        if (
-            names.ndim != 1
-            or names.dtype.kind != "U"
-            or len(set(names.tolist())) != names.size
-            or directions.shape != (names.size, hidden_size)
-            or directions.dtype.kind != "f"
-            or valid.shape != names.shape
-            or valid.dtype != np.bool_
-            or layers.shape != names.shape
-            or layers.dtype.kind not in "iu"
-        ):
-            raise ValueError(
-                "Malformed selected direction arrays or incompatible hidden dimension."
+        if group is None:
+            name, layer, vector, norm, details = _selected_direction(
+                arrays, metrics, selector, uri, hidden_size, num_layers
             )
-        indices = np.flatnonzero(names == name)
-        if indices.size != 1:
-            raise ValueError(
-                f"Direction {selector!r} ({name}) is absent from {uri}. Available: {names.tolist()}"
+        else:
+            name, layer, vector, norm, details = _all_layers_direction(
+                arrays, metrics, group, hidden_size, num_layers
             )
-        index = int(indices[0])
-        vector = np.asarray(directions[index], dtype=np.float64).copy()
-        layer = int(layers[index])
-        norm = float(np.linalg.norm(vector))
-        if not valid[index] or not np.isfinite(vector).all() or not np.isfinite(norm) or norm <= 0:
-            raise ValueError(f"Direction {name} is unavailable, zero, or nonfinite.")
-        if not 0 <= layer < num_layers:
-            raise ValueError("Selected direction layer is incompatible with the source model.")
-        descriptor = next(
-            (item for item in metrics.get("selected_directions", []) if item.get("name") == name),
-            None,
-        )
-        if (
-            descriptor is None
-            or descriptor.get("layer") != layer
-            or descriptor.get("valid") is not True
-        ):
-            raise ValueError("Selected direction metadata differs between metrics and NPZ.")
     vector /= norm
     return AnalysisDirection(
         vector,
@@ -159,10 +135,149 @@ def _direction_from_analysis(
             "selector": selector,
             "name": name,
             "layer": layer,
+            "analysis_layer": layer,
+            "residual_index": layer + 1,
+            "position": -1,
+            "layer_convention": ANALYSIS_LAYER_CONVENTION,
+            **details,
             "original_norm": norm,
             "normalized_sha256": hashlib.sha256(vector.astype("<f8").tobytes()).hexdigest(),
         },
     )
+
+
+def _selected_direction(
+    arrays: Any, metrics: JsonObject, selector: str, uri: str, hidden_size: int, num_layers: int
+) -> tuple[str, int, NDArray[np.float64], float, JsonObject]:
+    """Return the direction the analysis itself selected and exported under ``selector``."""
+    import numpy as np
+
+    name = DIRECTION_ALIASES.get(selector, selector)
+    names = arrays["selected_names"]
+    layers, valid, directions = (
+        arrays[key] for key in ("selected_layers", "selected_valid", "selected_directions")
+    )
+    if (
+        names.ndim != 1
+        or names.dtype.kind != "U"
+        or len(set(names.tolist())) != names.size
+        or directions.shape != (names.size, hidden_size)
+        or directions.dtype.kind != "f"
+        or valid.shape != names.shape
+        or valid.dtype != np.bool_
+        or layers.shape != names.shape
+        or layers.dtype.kind not in "iu"
+    ):
+        raise ValueError("Malformed selected direction arrays or incompatible hidden dimension.")
+    indices = np.flatnonzero(names == name)
+    if indices.size != 1:
+        raise ValueError(
+            f"Direction {selector!r} ({name}) is absent from {uri}. Available: {names.tolist()}"
+        )
+    index = int(indices[0])
+    vector = np.asarray(directions[index], dtype=np.float64).copy()
+    layer = int(layers[index])
+    norm = float(np.linalg.norm(vector))
+    if not valid[index] or not np.isfinite(vector).all() or not np.isfinite(norm) or norm <= 0:
+        raise ValueError(f"Direction {name} is unavailable, zero, or nonfinite.")
+    if not 0 <= layer < num_layers:
+        raise ValueError("Selected direction layer is incompatible with the source model.")
+    descriptor = next(
+        (item for item in metrics.get("selected_directions", []) if item.get("name") == name),
+        None,
+    )
+    if (
+        descriptor is None
+        or descriptor.get("layer") != layer
+        or descriptor.get("valid") is not True
+    ):
+        raise ValueError("Selected direction metadata differs between metrics and NPZ.")
+    return name, layer, vector, norm, {"layer_policy": "analysis_selection"}
+
+
+def midpoint_winner(
+    layers: list[JsonObject], direction_valid: list[bool], block_input_limit: int | None
+) -> int | None:
+    """Earliest layer with the highest pooled out-of-fold midpoint F1.
+
+    Mirrors ``attack.activation_analysis.best_layers`` for the midpoint classifier: layers with
+    no midpoint score or a zero mean difference are skipped, and with ``block_input_limit`` set,
+    so is every layer whose output is not the input of a block below that limit.
+    """
+    best: tuple[float, int] | None = None
+    for index, entry in enumerate(layers):
+        midpoint = entry.get("midpoint")
+        if midpoint is None or not direction_valid[index]:
+            continue
+        if block_input_limit is not None and index + 1 >= block_input_limit:
+            continue
+        f1 = float(midpoint["f1"])
+        if best is None or f1 > best[0]:
+            best = (f1, index)
+    return None if best is None else best[1]
+
+
+def _all_layers_direction(
+    arrays: Any, metrics: JsonObject, group: str, hidden_size: int, num_layers: int
+) -> tuple[str, int, NDArray[np.float64], float, JsonObject]:
+    """Pick the best midpoint-F1 layer over every layer, after re-deriving the recorded choice."""
+    import numpy as np
+
+    summary = metrics.get("groups", {}).get(group)
+    if summary is None:
+        raise ValueError(f"The analysis has no {group} group.")
+    layers = summary.get("layers") if isinstance(summary, dict) else None
+    names = (f"{group}__differences", f"{group}__midpoint_direction_valid")
+    if not all(name in arrays.files for name in names):
+        raise ValueError(f"The analysis does not export per-layer {group} differences.")
+    differences, valid = (arrays[name] for name in names)
+    if (
+        not isinstance(layers, list)
+        or len(layers) != num_layers
+        or any(
+            not isinstance(entry, dict) or entry.get("layer") != i for i, entry in enumerate(layers)
+        )
+        or differences.shape != (num_layers, hidden_size)
+        or differences.dtype.kind != "f"
+        or valid.shape != (num_layers,)
+        or valid.dtype != np.bool_
+    ):
+        raise ValueError("Malformed per-layer midpoint metrics or directions for this model.")
+    direction_valid = [bool(item) for item in valid.tolist()]
+    # The analysis's own (cutoff) choice must be reproducible from the same metrics; otherwise the
+    # per-layer arrays cannot be trusted to rank layers either. Analyses that predate the cutoff
+    # record no limit, and their recorded choice already spans every layer.
+    selection = summary.get("evaluation", {}).get("midpoint_layer_selection", {})
+    limit = selection.get("block_input_limit_exclusive")
+    recorded = summary.get("best_layers", {}).get("midpoint")
+    if (limit is not None and type(limit) is not int) or not isinstance(recorded, list):
+        raise ValueError("The analysis does not record its midpoint layer selection.")
+    if midpoint_winner(layers, direction_valid, limit) != (recorded[0] if recorded else None):
+        raise ValueError("Recomputed midpoint selection differs from the analysis record.")
+    if recorded and "selected_names" in arrays.files:
+        exported = np.flatnonzero(arrays["selected_names"] == f"{group}_midpoint")
+        if exported.size == 1:
+            reference = differences[recorded[0]] / np.linalg.norm(differences[recorded[0]])
+            if not np.allclose(
+                arrays["selected_directions"][int(exported[0])], reference, atol=1e-6
+            ):
+                raise ValueError(
+                    "Per-layer differences disagree with the exported midpoint direction."
+                )
+    layer = midpoint_winner(layers, direction_valid, None)
+    if layer is None:
+        raise ValueError(f"No {group} layer has a valid midpoint score.")
+    vector = np.asarray(differences[layer], dtype=np.float64).copy()
+    norm = float(np.linalg.norm(vector))
+    if not np.isfinite(vector).all() or not np.isfinite(norm) or norm <= 0:
+        raise ValueError(f"The {group} difference of means at layer {layer} is zero or nonfinite.")
+    details: JsonObject = {
+        "layer_policy": "all_layers",
+        "midpoint_f1": float(layers[layer]["midpoint"]["f1"]),
+        "cutoff_layer": recorded[0] if recorded else None,
+        "block_input_limit_exclusive": limit,
+    }
+    return f"{group}_midpoint_all_layers", layer, vector, norm, details
 
 
 def load_analysis_direction(

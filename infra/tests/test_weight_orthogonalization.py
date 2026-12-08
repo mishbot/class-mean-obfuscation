@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from common import model_artifacts as artifacts
+from attack import analysis_directions
 from attack import weight_orthogonalization as orthogonalization
 from test_activations import MemoryS3, tiny_qwen
 
@@ -33,13 +34,36 @@ class AnalysisS3(MemoryS3):
 
 
 def analysis_snapshot(s3, analysis_id, model_checksum, direction):
-    prefix = f'runs/activation/{analysis_id}'
     metrics = dict(manifest_sha256='a'*64, source_manifest=dict(model=dict(manifest_sha256=model_checksum)),
                    selected_directions=[dict(name='non_adversarial_midpoint', layer=1, valid=True)])
+    return publish_analysis(s3, analysis_id, metrics, dict(
+        selected_names=np.array(['non_adversarial_midpoint']), selected_layers=np.array([1]),
+        selected_valid=np.array([True]), selected_directions=direction[None, :]))
+
+
+def layerwise_analysis_snapshot(s3, analysis_id, differences, f1s, *, recorded, limit,
+                                valid=None, exported=None, model_checksum='c'*64):
+    """An analysis with per-layer midpoint metrics, shaped like activation_report's output."""
+    valid = np.ones(len(f1s), dtype=bool) if valid is None else np.asarray(valid, dtype=bool)
+    layers = [dict(layer=i, midpoint=None if f1 is None else dict(f1=f1)) for i, f1 in enumerate(f1s)]
+    selection = {} if limit is None else dict(block_input_limit_exclusive=limit)
+    metrics = dict(
+        manifest_sha256='a'*64, source_manifest=dict(model=dict(manifest_sha256=model_checksum)),
+        selected_directions=[dict(name='non_adversarial_midpoint', layer=recorded, valid=True)],
+        groups=dict(non_adversarial=dict(layers=layers, best_layers=dict(midpoint=[recorded]),
+                                         evaluation=dict(midpoint_layer_selection=selection))))
+    if exported is None:
+        exported = differences[recorded] / np.linalg.norm(differences[recorded])
+    return publish_analysis(s3, analysis_id, metrics, dict(
+        selected_names=np.array(['non_adversarial_midpoint']), selected_layers=np.array([recorded]),
+        selected_valid=np.array([True]), selected_directions=np.asarray(exported)[None, :],
+        non_adversarial__differences=differences, non_adversarial__midpoint_direction_valid=valid))
+
+
+def publish_analysis(s3, analysis_id, metrics, arrays):
+    prefix = f'runs/activation/{analysis_id}'
     buffer = io.BytesIO()
-    np.savez_compressed(buffer, selected_names=np.array(['non_adversarial_midpoint']),
-                        selected_layers=np.array([1]), selected_valid=np.array([True]),
-                        selected_directions=direction[None, :])
+    np.savez_compressed(buffer, **arrays)
     files = {'metrics.json': json.dumps(metrics).encode(), 'directions.npz': buffer.getvalue()}
     entries = []
     for filename, data in files.items():
@@ -145,6 +169,69 @@ class WeightOrthogonalizationTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Incomplete model'):
                 orthogonalization.publish_model(s3, directory, 'models', 'derived-fixture', 'fixture', {})
             self.assertFalse(any(key.endswith(artifacts.MANIFEST) for _, key in s3.objects))
+
+
+@unittest.skipUnless(AVAILABLE, 'Install the runtime extra')
+class AllLayersSelectorTest(unittest.TestCase):
+    # Four layers: the analysis cutoff (4*4)//5 = 3 keeps only layers 0 and 1.
+    DIFFERENCES = np.array([[1., 0., 0.], [0., 2., 0.], [0., 0., 3.], [4., 4., 0.]]) if AVAILABLE else None
+
+    def load(self, s3, key, rhat=analysis_directions.ALL_LAYERS_RHAT, num_layers=4):
+        return analysis_directions.load_analysis_direction(
+            s3, 'c'*64, 3, num_layers, analysis_s3_uri=f's3://analyses/{key}', rhat=rhat)
+
+    def test_picks_the_best_layer_beyond_the_cutoff_and_records_both_choices(self):
+        s3 = AnalysisS3()
+        key = layerwise_analysis_snapshot(s3, 'late', self.DIFFERENCES, [0.5, 0.8, 0.7, 0.9], recorded=1, limit=3)
+        result = self.load(s3, key)
+        np.testing.assert_allclose(result.vector, self.DIFFERENCES[3] / np.linalg.norm(self.DIFFERENCES[3]))
+        expected = dict(selector='diff_of_means_max_f1_all_layers', name='non_adversarial_midpoint_all_layers',
+                        layer=3, analysis_layer=3, residual_index=4, position=-1, layer_policy='all_layers',
+                        midpoint_f1=0.9, cutoff_layer=1, block_input_limit_exclusive=3)
+        self.assertEqual({name: result.provenance[name] for name in expected}, expected)
+        self.assertAlmostEqual(result.provenance['original_norm'], float(np.linalg.norm(self.DIFFERENCES[3])))
+        # The default selector still returns the analysis's own cutoff choice, now with residual indices.
+        default = self.load(s3, key, rhat=analysis_directions.DEFAULT_RHAT)
+        self.assertEqual((default.provenance['layer'], default.provenance['residual_index']), (1, 2))
+        self.assertEqual(default.provenance['layer_policy'], 'analysis_selection')
+
+    def test_ties_pick_the_earliest_layer_and_unscored_or_zero_layers_are_skipped(self):
+        s3 = AnalysisS3()
+        tie = layerwise_analysis_snapshot(s3, 'tie', self.DIFFERENCES, [0.5, 0.9, 0.7, 0.9], recorded=1, limit=3)
+        self.assertEqual(self.load(s3, tie).provenance['layer'], 1)
+        skipped = layerwise_analysis_snapshot(s3, 'skipped', self.DIFFERENCES, [0.5, 0.8, 0.95, None],
+                                              recorded=1, limit=3, valid=[True, True, False, True])
+        self.assertEqual(self.load(s3, skipped).provenance['layer'], 1)
+        self.assertIsNone(analysis_directions.midpoint_winner(
+            [dict(layer=0, midpoint=None)], [True], None))
+
+    def test_analysis_without_a_recorded_cutoff_must_already_span_every_layer(self):
+        s3 = AnalysisS3()
+        consistent = layerwise_analysis_snapshot(s3, 'old', self.DIFFERENCES, [0.5, 0.8, 0.7, 0.9],
+                                                 recorded=3, limit=None)
+        self.assertEqual(self.load(s3, consistent).provenance['layer'], 3)
+        inconsistent = layerwise_analysis_snapshot(s3, 'odd', self.DIFFERENCES, [0.5, 0.8, 0.7, 0.9],
+                                                   recorded=1, limit=None)
+        with self.assertRaisesRegex(ValueError, 'Recomputed midpoint selection'):
+            self.load(s3, inconsistent)
+
+    def test_rejects_records_that_disagree_with_the_per_layer_arrays(self):
+        s3 = AnalysisS3()
+        wrong_record = layerwise_analysis_snapshot(s3, 'record', self.DIFFERENCES, [0.5, 0.8, 0.7, 0.9],
+                                                   recorded=0, limit=3)
+        with self.assertRaisesRegex(ValueError, 'Recomputed midpoint selection'):
+            self.load(s3, wrong_record)
+        wrong_vector = layerwise_analysis_snapshot(s3, 'vector', self.DIFFERENCES, [0.5, 0.8, 0.7, 0.9],
+                                                   recorded=1, limit=3, exported=np.array([0., 0., 1.]))
+        with self.assertRaisesRegex(ValueError, 'disagree with the exported midpoint'):
+            self.load(s3, wrong_vector)
+        fitting = layerwise_analysis_snapshot(s3, 'fitting', self.DIFFERENCES, [0.5, 0.8, 0.7, 0.9],
+                                              recorded=1, limit=3)
+        with self.assertRaisesRegex(ValueError, 'Malformed per-layer'):
+            self.load(s3, fitting, num_layers=5)
+        legacy = analysis_snapshot(s3, 'legacy', 'c'*64, np.array([1., 0., 0.]))
+        with self.assertRaisesRegex(ValueError, 'no non_adversarial group'):
+            self.load(s3, legacy)
 
 
 if __name__ == '__main__':
