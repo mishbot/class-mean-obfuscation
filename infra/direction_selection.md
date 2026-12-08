@@ -99,7 +99,8 @@ The selection is published under `ANALYSIS_URI/selections/MODEL_SHA16/SELECTION_
 In an experiment, `--rhat arditi_selection` or `arditi_selection_all_layers` adds a
 `direction_selection` stage between the original analysis and orthogonalization. Every
 non-default `--rhat` in an experiment runs the image's own code, so it needs a runtime image
-built from a commit that includes this code; older images are rejected when prepared:
+built from a commit that includes this code. Image preparation rejects images built before
+direction selection or direction transfer (adapter version v4):
 
 ```bash
 uv run --locked --extra modal python infra/scripts/run_qwen_experiment.py \
@@ -117,6 +118,22 @@ for rhat in diff_of_means_max_f1 diff_of_means_max_f1_all_layers logistic_max_f1
     --results-file "reports/activations/fine-tuned-experiment-$rhat.json"
 done
 ```
+
+To attack the fine-tuned model with the original model's direction, run one more
+experiment with `--direction-analysis-s3-uri` set to the original experiment's
+`original_analysis` URI. The experiment still collects and analyzes the fine-tuned model,
+but removes the original model's direction:
+
+```bash
+uv run --locked --extra modal python infra/scripts/run_qwen_experiment.py \
+  --model-s3-uri "$FINE_TUNED_URI" --direction-analysis-s3-uri "$ORIGINAL_ANALYSIS_URI" \
+  --results-file reports/activations/fine-tuned-experiment-transferred.json
+```
+
+It works with the analysis selectors (`--rhat diff_of_means_max_f1`,
+`diff_of_means_max_f1_all_layers` or `logistic_max_f1`). The wrapper checks that the
+analysis exists before the first stage. The summary table and the comparison report name
+the source model.
 
 Compare variants and plot the candidate scores:
 

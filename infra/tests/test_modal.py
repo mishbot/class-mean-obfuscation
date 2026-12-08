@@ -267,8 +267,9 @@ class ModalAdapterTest(unittest.TestCase):
         image.entrypoint.assert_called_once_with([])
         image.run_commands.assert_called_once_with(
             "/app/.venv/bin/python -m ensurepip --upgrade",
-            "/app/.venv/bin/python -I -c "
-            "'import common, attack, defense, evaluation, provisioning, attack.direction_selection'",
+            "/app/.venv/bin/python -I -c 'import inspect, common, attack, defense, evaluation, provisioning, "
+            "attack.direction_selection, attack.weight_orthogonalization as w; "
+            "assert \"allow_other_model\" in inspect.signature(w.orthogonalize_model).parameters'",
         )
         image.add_local_python_source.assert_not_called()
         for reference in ["", "runtime:latest", self.image.split(":")[0], "https://example.com/image"]:
@@ -463,6 +464,15 @@ class ModalAdapterTest(unittest.TestCase):
                 with self.subTest(sources=sources), self.assertRaisesRegex(ValueError, "exactly one"):
                     orthogonalize_model.main("s3://models/source", **sources)
             run.assert_not_called()
+
+    def test_attack_entrypoint_forwards_transfer_only_when_requested(self):
+        with patch.object(orthogonalize_model, "run_task", return_value="s3://models/edited") as run, \
+                patch("sys.stdout", new_callable=io.StringIO):
+            orthogonalize_model.main("s3://models/fine-tuned", analysis_s3_uri="s3://analyses/runs/original/a",
+                                     allow_other_model=True)
+            orthogonalize_model.main("s3://models/fine-tuned", analysis_s3_uri="s3://analyses/runs/original/a")
+        self.assertTrue(run.call_args_list[0].args[1]["allow_other_model"])
+        self.assertNotIn("allow_other_model", run.call_args_list[1].args[1])
 
     def test_selection_entrypoint_forwards_options_and_defaults_output_to_analysis_root(self):
         with patch.object(select_direction, "run_task", return_value="s3://analyses/runs/selections/m/s/manifest.json") as run, \

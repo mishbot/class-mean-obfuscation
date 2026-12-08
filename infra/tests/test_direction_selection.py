@@ -152,6 +152,28 @@ class SelectionArtifactTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not reproduce"):
             analysis_directions.load_selection_direction(s3, edited, MODEL_SHA, 3, 24, "arditi_selection")
 
+    def test_a_selection_transfers_to_another_model_only_when_asked(self):
+        s3 = SelectionS3()
+        uri = publish(s3, grid(24, 3, self.SCORES))
+        with self.assertRaisesRegex(ValueError, "different source model"):
+            analysis_directions.load_selection_direction(s3, uri, "d" * 64, 3, 24, "arditi_selection")
+        loaded = analysis_directions.load_selection_direction(s3, uri, "d" * 64, 3, 24, "arditi_selection",
+                                                              allow_other_model=True)
+        self.assertTrue(loaded.provenance["transferred"])
+        self.assertEqual(loaded.provenance["direction_model"]["manifest_sha256"], MODEL_SHA)
+
+    def test_transfer_provenance_names_the_base_of_an_orthogonalized_model(self):
+        base = {"s3_uri": "s3://m/models/Qwen-1_8B-Chat/rev"}
+        attacked = {"s3_uri": "s3://m/models/Qwen-1_8B-Chat-x-1", "manifest_sha256": "e" * 64,
+                    "artifact_kind": "orthogonalized_model", "source_model": base}
+        # A selection keeps the fields in its model block; an analysis in the model's manifest.
+        for source in (attacked, {"s3_uri": attacked["s3_uri"], "manifest": attacked}):
+            model = analysis_directions._direction_model(source, True)["direction_model"]
+            self.assertEqual((model["artifact_kind"], model["source_model_s3_uri"]),
+                             ("orthogonalized_model", base["s3_uri"]))
+        plain = analysis_directions._direction_model({"s3_uri": base["s3_uri"], "manifest": {}}, False)
+        self.assertEqual(plain["direction_model"]["source_model_s3_uri"], None)
+
     def test_selections_are_invisible_to_latest_analysis_discovery(self):
         s3 = SelectionS3()
         uri = publish(s3, grid(24, 3, self.SCORES))
@@ -291,6 +313,24 @@ class AttackVariantReportTest(unittest.TestCase):
         tex = summary.tex_table([late, old])
         self.assertIn(r"\texttt{arditi\_selection\_all\_layers} & 24 & -1 & no & 93.8\% & 7.8\%", tex)
         self.assertIn("| Original Model | diff_of_means_max_f1 | 11 | -1 | yes |", summary.markdown_table([old]))
+
+    def test_transferred_directions_name_their_source_model(self):
+        from infra.scripts import summarize_attack_variants as summary
+
+        direction = dict(selector="diff_of_means_max_f1", transferred=True,
+                         direction_model=dict(s3_uri="s3://models/models/Qwen-1_8B-Chat/rev"))
+        self.assertEqual(summary.direction_label(direction, None), "diff_of_means_max_f1 from Original Model")
+        self.assertEqual(summary.direction_label(dict(selector="logistic_max_f1", transferred=False), None),
+                         "logistic_max_f1")
+        unknown = dict(direction, direction_model=dict(s3_uri="s3://x/elsewhere"))
+        self.assertEqual(summary.direction_label(unknown, None), "diff_of_means_max_f1 from another model")
+        # An orthogonalized original model's name looks like a fine-tuned one; name its base model.
+        attacked = dict(direction, direction_model=dict(
+            s3_uri="s3://models/models/Qwen-1_8B-Chat-diff_of_means_max_f1-abc",
+            artifact_kind="orthogonalized_model",
+            source_model_s3_uri="s3://models/models/Qwen-1_8B-Chat/rev"))
+        self.assertEqual(summary.direction_label(attacked, None),
+                         "diff_of_means_max_f1 from orthogonalized Original Model")
 
     def test_selection_heatmaps_mask_filtered_candidates_and_mark_each_rule(self):
         from infra.scripts import plot_direction_selection as plot

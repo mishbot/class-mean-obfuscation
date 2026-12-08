@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING
 
 from common._types import JsonObject
 from common.model_artifacts import parse_s3_uri
-from common.report_paths import MODEL_LABELS, MODEL_ROLES, ModelRole, model_role
+from common.report_paths import (
+    MODEL_LABELS,
+    MODEL_ROLES,
+    ModelRole,
+    direction_source_label,
+    model_role,
+)
 
 if TYPE_CHECKING:
     import numpy as np
@@ -40,6 +46,13 @@ def validate_model_role(uri: str, *, expected: ModelRole) -> None:
         raise ValueError(f"{label} checkpoint original_model is classified as {actual}: {uri}")
 
 
+def _attacked_direction(metrics: JsonObject) -> JsonObject:
+    """Direction provenance of the orthogonalized model a post-attack analysis was run on."""
+    manifest = metrics.get("source_manifest", {}).get("model", {}).get("manifest", {})
+    direction = manifest.get("direction") if isinstance(manifest, dict) else None
+    return direction if isinstance(direction, dict) else {}
+
+
 def attacked_layer(metrics: JsonObject) -> int | None:
     """Analysis layer of the direction removed from the model this analysis was run on.
 
@@ -47,12 +60,21 @@ def attacked_layer(metrics: JsonObject) -> int | None:
     provenance records ``analysis_layer`` (a block output; None for an embedding direction) or,
     in models from before that field existed, ``layer``. Returns None when neither applies.
     """
-    manifest = metrics.get("source_manifest", {}).get("model", {}).get("manifest", {})
-    direction = manifest.get("direction") if isinstance(manifest, dict) else None
-    if not isinstance(direction, dict):
-        return None
+    direction = _attacked_direction(metrics)
     layer = direction["analysis_layer"] if "analysis_layer" in direction else direction.get("layer")
     return layer if type(layer) is int else None
+
+
+def transfer_note(metrics: JsonObject, model_name: str) -> str | None:
+    """A report sentence for a post-attack analysis whose direction came from another model."""
+    source = direction_source_label(_attacked_direction(metrics))
+    if source is None:
+        return None
+    return (
+        f"The attack on the {model_name} removed a direction estimated on the {source}, "
+        f"so the attacked layer of the {model_name} is that direction's layer. Its horizontal "
+        f"axes still use the {model_name}'s own harmful-minus-harmless mean direction."
+    )
 
 
 @dataclass(frozen=True)
@@ -234,8 +256,11 @@ def comparison_figures(panels: list[Panel]) -> dict[str, Figure]:
     return figures
 
 
-def comparison_tex(groups: dict[str, list[Panel]]) -> str:
-    """Compose a standalone report with two tables and three figures per group."""
+def comparison_tex(groups: dict[str, list[Panel]], notes: tuple[str, ...] = ()) -> str:
+    """Compose a standalone report with two tables and three figures per group.
+
+    ``notes`` are sentences added to the introduction, such as ``transfer_note`` results.
+    """
     document = [
         rf"""\documentclass[11pt]{{article}}
 \usepackage[margin=0.85in]{{geometry}}
@@ -249,6 +274,7 @@ the intervention described by \cite[Sec.~4.1]{{arditi2024}}.
 Each scatterplot compares the layer whose direction the attack removed, before and
 after the attack, and the layer reselected after the attack. The refusal
 histograms show one panel per model before and after the attack.""",
+        *notes,
     ]
     projection = (
         r"Each point is a decoder activation at the final token of the formatted input prompt. "

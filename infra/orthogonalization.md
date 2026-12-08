@@ -11,7 +11,8 @@ The command runs this checkout's library code on the prepared runtime image, so
 library edits take effect without a rebuild. Experiment stages run the image's own
 code: rebuild the ECR runtime through [CodeBuild](codebuild/README.md) before using
 new library code in an experiment. The image must be built from a commit that includes
-direction selection; older images are rejected when prepared. Prepare an image once:
+direction selection and direction transfer; image preparation rejects older images.
+Prepare an image once:
 
 ```bash
 source infra/scripts/aws-login.sh
@@ -68,6 +69,26 @@ available, finite, nonzero, and compatible with the model's hidden size and laye
 count. It is normalized before projection. If the selected analysis lacks the
 requested direction, the job fails rather than falling back to another analysis;
 pass a different `--analysis-s3-uri` or `--rhat`.
+
+## Transfer a direction from another model
+
+By default the analysis or selection must come from the exact source model. To test whether
+a direction estimated on one model removes refusal from another (for example the original
+model's direction applied to the fine-tuned model), pass `--allow-other-model` with an
+explicit `--analysis-s3-uri` or `--selection-s3-uri` from the other model:
+
+```bash
+uv run --locked --extra modal modal run infra/modal/orthogonalize_model.py \
+  --model-s3-uri "$FINE_TUNED_URI" \
+  --analysis-s3-uri s3://ANALYSES_BUCKET/runs/ORIGINAL_ACTIVATION_ID/ORIGINAL_ANALYSIS_ID \
+  --allow-other-model
+```
+
+The models must have the same hidden size and number of layers. Latest-analysis discovery
+never transfers. The derived model's direction provenance records `transferred` and
+`direction_model`: the URI and manifest checksum of the model the direction came from, and,
+if that model was itself orthogonalized, its artifact kind and source model. In an experiment,
+use `--direction-analysis-s3-uri` (see [direction selection](direction_selection.md)).
 
 ## Transformation
 

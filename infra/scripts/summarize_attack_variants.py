@@ -17,7 +17,7 @@ from pathlib import Path
 import sys
 
 from attack.activation_report import download_analysis_plot_artifacts
-from common.report_paths import MODEL_LABELS, model_role
+from common.report_paths import MODEL_LABELS, direction_source_label, model_role
 from defense.training import DEFAULTS
 
 # The defense obfuscates hidden_states[0 .. L - k], i.e. residual indices 0 .. L - k.
@@ -31,6 +31,13 @@ def refusal_rates(metrics):
     return tp / (tp + fn), fp / (fp + tn)
 
 
+def direction_label(direction, fallback):
+    """The direction rule, naming the source model when the direction was transferred."""
+    selector = direction.get("selector", fallback)
+    source = direction_source_label(direction)
+    return selector if source is None else f"{selector} from {source}"
+
+
 def variant_row(experiment, before, after):
     """Summarize one experiment from its pre- and post-attack analysis metrics."""
     direction = after["source_manifest"]["model"]["manifest"].get("direction", {})
@@ -42,7 +49,7 @@ def variant_row(experiment, before, after):
     harmful_after, harmless_after = refusal_rates(after)
     return {
         "model": MODEL_LABELS[model_role(experiment["original_model"])],
-        "selector": direction.get("selector", experiment.get("rhat")),
+        "selector": direction_label(direction, experiment.get("rhat")),
         "residual_index": residual,
         "position": direction.get("position", -1),
         "defended_range": residual is not None and residual <= num_layers - UNOBFUSCATED_LAYERS,

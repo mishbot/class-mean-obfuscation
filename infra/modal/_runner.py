@@ -14,16 +14,19 @@ TRAINING_VOLUME = "cs182-runs"
 TRAINING_MOUNT = "/runs"
 # Top-level library packages installed in the image and uploaded for local-source tasks.
 LIBRARY_PACKAGES = ("common", "attack", "defense", "evaluation", "provisioning")
-# Fail image preparation, not a GPU task, on images built before the package split or before
-# the direction-selection code that experiment stages may import.
+# Fail image preparation, not a GPU task, on images built before the package split, before
+# the direction-selection code that experiment stages may import, or before direction transfer.
 LAYOUT_PROBE = (
-    f"/app/.venv/bin/python -I -c 'import {', '.join(LIBRARY_PACKAGES)}, attack.direction_selection'"
+    f"/app/.venv/bin/python -I -c 'import inspect, {', '.join(LIBRARY_PACKAGES)}, "
+    "attack.direction_selection, attack.weight_orthogonalization as w; "
+    "assert \"allow_other_model\" in inspect.signature(w.orthogonalize_model).parameters'"
 )
 logger = logging.getLogger(__name__)
 # Bump when the import/adaptation recipe changes, so old prepared images cannot
 # silently stand in for the new recipe. ECR references must be immutable.
-# v2: images must contain the five top-level library packages; v3: and attack.direction_selection.
-IMAGE_ADAPTER_VERSION = "v3"
+# v2: images must contain the five top-level library packages; v3: and attack.direction_selection;
+# v4: and orthogonalize_model's allow_other_model option.
+IMAGE_ADAPTER_VERSION = "v4"
 
 
 def aws_environment(session):

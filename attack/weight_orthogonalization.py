@@ -166,6 +166,7 @@ def orthogonalize_model(
     analysis_root_s3_uri: str | None = None,
     selection_s3_uri: str | None = None,
     rhat: str = DEFAULT_RHAT,
+    allow_other_model: bool = False,
     device: Device = "auto",
     cache_dir: PathInput = "/cache",
 ) -> str:
@@ -197,6 +198,7 @@ def orthogonalize_model(
             config_data["hidden_size"],
             config_data["num_hidden_layers"],
             rhat,
+            allow_other_model=allow_other_model,
         )
     else:
         selected = load_analysis_direction(
@@ -207,6 +209,7 @@ def orthogonalize_model(
             analysis_s3_uri=analysis_s3_uri,
             analysis_root_s3_uri=analysis_root_s3_uri,
             rhat=rhat,
+            allow_other_model=allow_other_model,
         )
     import torch
 

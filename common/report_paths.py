@@ -62,6 +62,25 @@ def analysis_model_role(model: JsonObject) -> ModelRole:
         raise
 
 
+def direction_source_label(direction: JsonObject) -> str | None:
+    """Name the model a transferred direction was estimated on; None for a model's own direction.
+
+    ``direction`` is an orthogonalized model's direction provenance. A direction taken from an
+    orthogonalized model is named after that model's base model.
+    """
+    if not direction.get("transferred"):
+        return None
+    model = direction.get("direction_model")
+    model = model if isinstance(model, dict) else {}
+    attacked = model.get("artifact_kind") == "orthogonalized_model"
+    uri = model.get("source_model_s3_uri") if attacked else model.get("s3_uri")
+    try:
+        label = MODEL_LABELS[model_role(uri if isinstance(uri, str) else "")]
+    except ValueError:
+        return "another model"
+    return f"orthogonalized {label}" if attacked else label
+
+
 def is_report_path(path: Path) -> bool:
     return any(part in {"reports", "report_v1"} for part in path.resolve().parts)
 

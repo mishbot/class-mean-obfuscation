@@ -335,6 +335,9 @@ class CheckpointTest(unittest.TestCase):
             output = ""
             if "get-caller-identity" in command:
                 output = '{"Account": "123456789012"}'
+            elif "head-object" in command:
+                found = command[command.index("--bucket") + 1] != "missing"
+                return subprocess.CompletedProcess(command, 0 if found else 255, stdout="")
             elif "infra/scripts/discover_modal.py" in command:
                 model = command[command.index("--model-s3-uri") + 1] if "--model-s3-uri" in command else "s3://models/original"
                 output = f"image:pinned\t{model}\ts3://datasets/original\ts3://activations/runs\ts3://analyses/runs\ts3://stats/runs\n"
@@ -461,6 +464,33 @@ class CheckpointTest(unittest.TestCase):
                 "model_s3_uri": "s3://models/original",
                 "analysis_s3_uri": "s3://analyses/runs/original_analysis/analysis",
                 "rhat": "logistic_max_f1", "device": "auto"})
+
+    def test_direction_can_come_from_another_experiments_analysis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            other = "s3://analyses/runs/original-run/original-analysis"
+            commands = []
+            self.assertEqual(self.invoke(["--results-file", str(path), "--model-s3-uri", "s3://models/finetuned",
+                                          "--direction-analysis-s3-uri", other + "/report.html"],
+                                         self.fake_execute(commands)), 0)
+            checks = [command for command, _ in commands if "head-object" in command]
+            self.assertEqual(checks[0][-1], "runs/original-run/original-analysis/manifest.json")
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["configuration"]["direction_analysis_s3_uri"], other)
+            self.assertEqual(saved["stages"]["orthogonalized_model"]["options"], {
+                "model_s3_uri": "s3://models/finetuned", "analysis_s3_uri": other,
+                "allow_other_model": True, "rhat": "diff_of_means_max_f1", "device": "auto"})
+            self.assertEqual(self.invoke(["--resume", str(path), "--direction-analysis-s3-uri", other + "/manifest.json"],
+                                         self.fake_execute([])), 0)
+            with self.assertRaises(SystemExit):
+                self.invoke(["--results-file", str(Path(directory) / "other.json"), "--rhat", "arditi_selection",
+                             "--direction-analysis-s3-uri", other], Mock())
+            # A missing analysis stops the run before the first stage.
+            commands = []
+            self.assertEqual(self.invoke(["--results-file", str(Path(directory) / "missing.json"),
+                                          "--direction-analysis-s3-uri", "s3://missing/runs/a/b"],
+                                         self.fake_execute(commands)), 1)
+            self.assertFalse(any("--stage" in command for command, _ in commands))
 
     def test_selection_rules_add_a_selection_stage_that_feeds_the_attack(self):
         with tempfile.TemporaryDirectory() as directory:

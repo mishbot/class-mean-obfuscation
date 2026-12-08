@@ -110,6 +110,21 @@ class AttackedLayerTest(unittest.TestCase):
         self.assertIsNone(attacked_layer({"source_manifest": {"model": {"manifest": {}}}}))
         self.assertIsNone(attacked_layer({}))
 
+    def test_transferred_directions_add_a_report_note(self):
+        from attack.activation_comparison import comparison_tex, transfer_note
+
+        def metrics(direction):
+            return {"source_manifest": {"model": {"manifest": {"direction": direction}}}}
+
+        own = metrics({"analysis_layer": 12, "transferred": False})
+        self.assertIsNone(transfer_note(own, "Fine-Tuned Model"))
+        self.assertIsNone(transfer_note({}, "Fine-Tuned Model"))
+        transferred = metrics({"analysis_layer": 12, "transferred": True,
+                               "direction_model": {"s3_uri": "s3://m/models/Qwen-1_8B-Chat/rev"}})
+        note = transfer_note(transferred, "Fine-Tuned Model")
+        self.assertIn("estimated on the Original Model", note)
+        self.assertIn(note, comparison_tex({}, (note,)))
+
 
 if __name__ == "__main__":
     unittest.main()

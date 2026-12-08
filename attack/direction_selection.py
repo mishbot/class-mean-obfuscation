@@ -623,6 +623,9 @@ def select_direction(
             "manifest_sha256": model_sha,
             "model_id": model_manifest.get("model_id"),
             "revision": model_manifest.get("revision"),
+            # Lets a transferred direction name the base model of an orthogonalized one.
+            "artifact_kind": model_manifest.get("artifact_kind"),
+            "source_model": model_manifest.get("source_model"),
         },
         "dataset": {
             "s3_uri": dataset_s3_uri,

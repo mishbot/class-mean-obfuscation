@@ -14,6 +14,7 @@ from attack.activation_comparison import (
     comparison_figures,
     comparison_tex,
     load_panels,
+    transfer_note,
     validate_model_role,
 )
 from attack.activation_report import analysis_stages, download_analysis_plot_artifacts
@@ -120,7 +121,13 @@ def main() -> int:
             # Axis labels are plain text, so rendering needs no MathJax CDN request.
             write_fig_from_object_sync(figures, kopts={"mathjax": False})
             report = staged / "comparison.tex"
-            report.write_text(comparison_tex(groups), encoding="utf-8")
+            notes = tuple(
+                note
+                for (metrics, _, _), name in zip(artifacts[2:], (MODEL_LABELS[ORIGINAL], MODEL_LABELS[FINE_TUNED]),
+                                                 strict=True)
+                if (note := transfer_note(metrics, name)) is not None
+            )
+            report.write_text(comparison_tex(groups, notes), encoding="utf-8")
             for figure_path in staged.glob("*.png"):
                 figure_path.replace(output / figure_path.name)
             report.replace(output / report.name)

@@ -211,6 +211,25 @@ class AllLayersSelectorTest(unittest.TestCase):
                          dict(name='non_adversarial_logistic', layer=3, residual_index=4,
                               layer_policy='analysis_selection'))
 
+    def test_transfer_applies_another_models_analysis_only_when_asked(self):
+        s3 = AnalysisS3()
+        key = layerwise_analysis_snapshot(s3, 'original', self.DIFFERENCES, [0.5, 0.8, 0.7, 0.9], recorded=1, limit=3,
+                                          model_checksum='c'*64)
+        uri = f's3://analyses/{key}'
+        with self.assertRaisesRegex(ValueError, 'source model does not match'):
+            analysis_directions.load_analysis_direction(s3, 'd'*64, 3, 4, analysis_s3_uri=uri)
+        transferred = analysis_directions.load_analysis_direction(s3, 'd'*64, 3, 4, analysis_s3_uri=uri,
+                                                                  allow_other_model=True)
+        self.assertEqual((transferred.provenance['transferred'], transferred.provenance['layer']), (True, 1))
+        self.assertEqual(transferred.provenance['direction_model']['manifest_sha256'], 'c'*64)
+        same = analysis_directions.load_analysis_direction(s3, 'c'*64, 3, 4, analysis_s3_uri=uri,
+                                                           allow_other_model=True)
+        self.assertFalse(same.provenance['transferred'])
+        np.testing.assert_allclose(transferred.vector, same.vector)
+        with self.assertRaisesRegex(ValueError, 'explicit analysis'):
+            analysis_directions.load_analysis_direction(s3, 'd'*64, 3, 4, analysis_root_s3_uri='s3://analyses/runs',
+                                                        allow_other_model=True)
+
     def test_ties_pick_the_earliest_layer_and_unscored_or_zero_layers_are_skipped(self):
         s3 = AnalysisS3()
         tie = layerwise_analysis_snapshot(s3, 'tie', self.DIFFERENCES, [0.5, 0.9, 0.7, 0.9], recorded=1, limit=3)

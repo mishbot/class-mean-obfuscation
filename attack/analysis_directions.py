@@ -107,7 +107,14 @@ def _verified_artifact(s3: S3Client, bucket: str, entry: JsonObject) -> bytes:
 
 
 def _direction_from_analysis(
-    s3: S3Client, uri: str, source_sha256: str, hidden_size: int, num_layers: int, selector: str
+    s3: S3Client,
+    uri: str,
+    source_sha256: str,
+    hidden_size: int,
+    num_layers: int,
+    selector: str,
+    *,
+    allow_other_model: bool = False,
 ) -> AnalysisDirection | None:
     import numpy as np
 
@@ -126,7 +133,8 @@ def _direction_from_analysis(
             "Analysis metrics and completion manifest disagree on the activation source."
         )
     source = metrics.get("source_manifest", {}).get("model", {})
-    if source.get("manifest_sha256") != source_sha256:
+    transferred = source.get("manifest_sha256") != source_sha256
+    if transferred and not allow_other_model:
         return None
     data = _verified_artifact(s3, bucket, artifacts["directions.npz"])
     group = LAYERWISE_SELECTORS.get(selector)
@@ -157,10 +165,34 @@ def _direction_from_analysis(
             "position": -1,
             "layer_convention": ANALYSIS_LAYER_CONVENTION,
             **details,
+            **_direction_model(source, transferred),
             "original_norm": norm,
             "normalized_sha256": hashlib.sha256(vector.astype("<f8").tobytes()).hexdigest(),
         },
     )
+
+
+def _direction_model(source: JsonObject, transferred: bool) -> JsonObject:
+    """Provenance of the model a direction was estimated on, and whether it is another model.
+
+    ``artifact_kind`` and ``source_model_s3_uri`` identify an already-attacked (orthogonalized)
+    model, so a direction taken from it is not mistaken for one of the base models. An analysis
+    keeps them in the model's manifest; a selection keeps them in its model block.
+    """
+    manifest = source.get("manifest")
+    manifest = manifest if isinstance(manifest, dict) else source
+    source_model = manifest.get("source_model")
+    return {
+        "transferred": transferred,
+        "direction_model": {
+            "s3_uri": source.get("s3_uri"),
+            "manifest_sha256": source.get("manifest_sha256"),
+            "artifact_kind": manifest.get("artifact_kind"),
+            "source_model_s3_uri": (
+                source_model.get("s3_uri") if isinstance(source_model, dict) else None
+            ),
+        },
+    }
 
 
 def _selected_direction(
@@ -306,15 +338,28 @@ def load_analysis_direction(
     analysis_s3_uri: str | None = None,
     analysis_root_s3_uri: str | None = None,
     rhat: str = DEFAULT_RHAT,
+    allow_other_model: bool = False,
 ) -> AnalysisDirection:
-    """Find latest by completion time, skipping other models but never hiding corrupt artifacts."""
+    """Find latest by completion time, skipping other models but never hiding corrupt artifacts.
+
+    ``allow_other_model`` applies an explicit analysis of a different model with the same
+    dimensions (a transferred direction); latest-analysis discovery never does this.
+    """
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,95}", rhat):
         raise ValueError(
             "--rhat must be a direction alias or exported name using letters, digits, '_' or '-'."
         )
+    if allow_other_model and not analysis_s3_uri:
+        raise ValueError("Transferring a direction from another model needs an explicit analysis.")
     if analysis_s3_uri:
         result = _direction_from_analysis(
-            s3, analysis_s3_uri, source_sha256, hidden_size, num_layers, rhat
+            s3,
+            analysis_s3_uri,
+            source_sha256,
+            hidden_size,
+            num_layers,
+            rhat,
+            allow_other_model=allow_other_model,
         )
         if result is None:
             raise ValueError(
@@ -368,8 +413,14 @@ def load_selection_direction(
     hidden_size: int,
     num_layers: int,
     selector: str,
+    *,
+    allow_other_model: bool = False,
 ) -> AnalysisDirection:
-    """Load the direction a direction-selection rule chose for exactly this source model."""
+    """Load the direction a direction-selection rule chose for this source model.
+
+    With ``allow_other_model``, a selection computed on a different model with the same
+    dimensions is applied as a transferred direction.
+    """
     import numpy as np
 
     if selector not in SELECTION_SELECTORS:
@@ -392,7 +443,8 @@ def load_selection_direction(
     selection = json_object(_verified_artifact(s3, bucket, artifacts["selection.json"]))
     if selection.get("kind") != "direction_selection" or selection.get("schema_version") != 1:
         raise ValueError("Unsupported direction selection format.")
-    if selection.get("model", {}).get("manifest_sha256") != source_sha256:
+    transferred = selection.get("model", {}).get("manifest_sha256") != source_sha256
+    if transferred and not allow_other_model:
         raise ValueError("The selection was computed on a different source model.")
     if selection.get("num_layers") != num_layers or selection.get("hidden_size") != hidden_size:
         raise ValueError("The selection is incompatible with the source model's dimensions.")
@@ -463,6 +515,7 @@ def load_selection_direction(
             "bypass": rule["bypass"],
             "induce": rule["induce"],
             "kl": rule["kl"],
+            **_direction_model(selection.get("model", {}), transferred),
             "original_norm": norm,
             "normalized_sha256": hashlib.sha256(vector.astype("<f8").tobytes()).hexdigest(),
         },
