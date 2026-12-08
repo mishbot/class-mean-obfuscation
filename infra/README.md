@@ -112,6 +112,58 @@ temporary credentials through the newer CLI. See
 The deployed dev server uses its instance role automatically and does not need
 this workstation login helper.
 
+## Give a collaborator AWS access
+
+Add the personal IAM usernames to your existing
+`infra/persistent/operator.auto.tfvars`. Keep this file local:
+
+```hcl
+collaborator_iam_usernames = ["luc", "mihail", "yahu"]
+```
+
+From the repository root, sign in with your existing deployer identity and
+review and apply the persistent stack:
+
+```bash
+source infra/scripts/aws-login.sh
+tofu -chdir=infra/persistent plan
+tofu -chdir=infra/persistent apply
+tofu -chdir=infra/persistent output -raw collaborator_sign_in_url
+```
+
+In the IAM console, open **Users → username → Security credentials** and enable
+console access. Generate a temporary password and require the user to reset it
+on first sign-in. Send each collaborator the account sign-in URL and their
+username, and share their temporary password through a secure one-time share.
+Ask them to change the password and enroll MFA under **My security credentials**.
+If they use an authenticator app, they must name the virtual MFA device exactly
+the same as their IAM username. See
+[AWS console password setup](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_passwords_admin-change-user.html)
+and [MFA enrollment](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_enable_virtual.html).
+
+The collaborator signs in from their checkout and checks the ARN ends in their
+own IAM username:
+
+```bash
+source infra/scripts/aws-login.sh
+aws sts get-caller-identity
+```
+
+They can list, read, and write data in the five project buckets, pull the runtime
+image, and start, monitor, or stop runtime builds. Build publication requires
+GitHub access to push the commit to the [configured source repository](codebuild/README.md).
+Modal tasks also require the collaborator's own Modal login and access to the
+project's [Modal workspace and environment](modal/README.md).
+
+To check access, have the collaborator list the five bucket URLs and upload and
+read a small test object under a dedicated prefix. A maintainer can remove the
+test object. Use the first intended runtime build to check log streaming and
+image publication.
+
+To remove a collaborator, remove their console access and MFA devices in IAM,
+remove their username from `collaborator_iam_usernames`, then review and apply
+the persistent stack again.
+
 ## Deploy persistent resources
 
 Run from the repository root. Both stacks use separate local state files by

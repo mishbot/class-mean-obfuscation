@@ -8,11 +8,119 @@ mock_provider "aws" {
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::123456789012:role/cs182-cddr-runtime-build" }
   }
+  mock_resource "aws_iam_policy" {
+    defaults = { arn = "arn:aws:iam::123456789012:policy/cs182-cddr-collaborator" }
+  }
   mock_resource "aws_kms_key" {
     defaults = {
       arn    = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
       key_id = "11111111-1111-1111-1111-111111111111"
     }
+  }
+}
+
+run "collaborators_disabled" {
+  command = plan
+
+  variables {
+    collaborator_iam_usernames = []
+  }
+
+  assert {
+    condition     = length(aws_iam_user.collaborator) == 0 && length(aws_iam_policy.collaborator) == 0 && output.collaborator_sign_in_url == null
+    error_message = "An empty username list must create no collaborator identities or policy."
+  }
+}
+
+run "collaborators_reject_duplicate_names" {
+  command = plan
+
+  variables {
+    collaborator_iam_usernames = ["luc", "Luc"]
+  }
+
+  expect_failures = [var.collaborator_iam_usernames]
+}
+
+run "collaborator_access" {
+  command = plan
+
+  variables {
+    collaborator_iam_usernames = ["yahu", "luc", "mihail"]
+  }
+
+  assert {
+    condition = (
+      output.collaborator_iam_usernames == ["luc", "mihail", "yahu"] &&
+      output.collaborator_sign_in_url == "https://123456789012.signin.aws.amazon.com/console" &&
+      alltrue([
+        for username in output.collaborator_iam_usernames :
+        aws_iam_user_policy_attachment.collaborator[username].user == username &&
+        aws_iam_user_policy_attachment.collaborator[username].policy_arn == aws_iam_policy.collaborator[0].arn &&
+        aws_iam_user_policy_attachment.collaborator_sign_in[username].policy_arn == "arn:aws:iam::aws:policy/SignInLocalDevelopmentAccess" &&
+        aws_iam_user_policy.collaborator_credentials[username].user == username
+      ])
+    )
+    error_message = "Each collaborator must have a personal user and the project and sign-in policies."
+  }
+
+  assert {
+    condition = {
+      for statement in jsondecode(aws_iam_policy.collaborator[0].policy).Statement :
+      statement.Sid => toset(flatten([statement.Resource]))
+      } == {
+      ListProjectBuckets          = toset([for bucket in aws_s3_bucket.storage : bucket.arn])
+      ReadWriteProjectObjects     = toset([for bucket in aws_s3_bucket.storage : "${bucket.arn}/*"])
+      AuthenticateToECR           = toset(["*"])
+      DiscoverAndPullRuntimeImage = toset([aws_ecr_repository.runtime.arn])
+      MonitorAndStopRuntimeBuild  = toset([aws_codebuild_project.runtime.arn])
+      StartRuntimeBuild           = toset([aws_codebuild_project.runtime.arn])
+      ReadRuntimeBuildLogs        = toset(["${local.runtime_build_log_arn}:log-stream:*"])
+    }
+    error_message = "Collaborator permissions must use only the project buckets, runtime repository, build project, and build log streams."
+  }
+
+  assert {
+    condition = {
+      for statement in jsondecode(aws_iam_policy.collaborator[0].policy).Statement :
+      statement.Sid => toset(statement.Action)
+      } == {
+      ListProjectBuckets          = toset(["s3:ListBucket"])
+      ReadWriteProjectObjects     = toset(["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"])
+      AuthenticateToECR           = toset(["ecr:GetAuthorizationToken"])
+      DiscoverAndPullRuntimeImage = toset(["ecr:DescribeRepositories", "ecr:DescribeImages", "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"])
+      MonitorAndStopRuntimeBuild  = toset(["codebuild:BatchGetProjects", "codebuild:BatchGetBuilds", "codebuild:StopBuild"])
+      StartRuntimeBuild           = toset(["codebuild:StartBuild"])
+      ReadRuntimeBuildLogs        = toset(["logs:GetLogEvents"])
+    }
+    error_message = "Collaborators must have the actions needed to run scripts without object deletion or infrastructure administration."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_iam_policy.collaborator[0].policy).Statement :
+      statement.Condition.Null if statement.Sid == "StartRuntimeBuild"
+      ]) == {
+      "codebuild:source.buildspec" = "true"
+      "codebuild:source.location"  = "true"
+    }
+    error_message = "Collaborators must start builds with the project's source location and buildspec."
+  }
+}
+
+run "collaborators_reordered" {
+  command = plan
+
+  variables {
+    collaborator_iam_usernames = ["luc", "mihail", "yahu"]
+  }
+
+  assert {
+    condition = (
+      keys(aws_iam_user.collaborator) == ["luc", "mihail", "yahu"] &&
+      keys(aws_iam_user_policy_attachment.collaborator) == ["luc", "mihail", "yahu"]
+    )
+    error_message = "Reordering the input usernames must preserve the user and policy attachment keys."
   }
 }
 
