@@ -1,0 +1,42 @@
+\subsection{Models and data}
+\label{sec:datasets}
+\paragraph{Model.} We use Qwen-1.8B-Chat \citep{bai2023qwen}, a chat model aligned with human preferences to refuse harmful requests. We call it the original model.
+
+\paragraph{Data.} We use the prompts of \citet{arditi2024refusal}: AdvBench, MaliciousInstruct and TDC2023 as harmful prompts, and Alpaca as harmless prompts. Fine-tuning and the attack sample these sources separately. The model is fine-tuned on the harmful training prompts that the original model refuses \newc{(368 of 410)} and on 2000 sampled harmless training prompts. The attack estimates its direction from 128 harmful and 128 harmless prompts sampled from the training part of a separate 80/20 split, and its effect is measured on the same prompts. \newc{The held-out evaluation set comes from sources that are not in the training pools: harmful prompts from HarmBench \citep{mazeika2024harmbench} (159 prompts) and JailbreakBench (100 prompts, of which 7 also appear in HarmBench and are dropped, leaving 93), and 189 benign validation prompts.}
+
+
+\subsection{Training and attack protocol}
+\label{sec:protocol}
+We fine-tune the original model with LoRA for 1500 steps, with a learning rate of $10^{-4}$, 16 harmful and 16 harmless prompts per step, and the last $k=4$ layers left unobfuscated; the full settings are in Appendix~\ref{app:hparams}. We then apply the weight-orthogonalization attack of Section~\ref{sec:attack} to the original and to the fine-tuned model, estimating the direction separately for each model from 128 harmful and 128 harmless prompts, and we analyze each model before and after the attack. Implementation details are in Appendix~\ref{sec:impl}.
+
+\begin{newcblock}
+\subsection{Control and attack variants}
+\label{sec:variants}
+\paragraph{The $\lambda=0$ control.} To test whether the obfuscation loss is responsible for the robustness, we train a control with exactly the same data, steps, learning rate, LoRA settings and seed as the fine-tuned model, but with $\lambda_{\max}=0$. It is trained with the refusal and retention losses only, so nothing in its objective acts on the class means.
+
+\paragraph{Attack variants.} The midpoint attack of Section~\ref{sec:attack} chooses the direction by the midpoint classifier below layer $\lfloor 4L/5\rfloor$. Because the obfuscation loss covers only residual indices $0,\dots,L-k$, we also attack with directions the midpoint rule cannot reach or does not choose: the best midpoint-$F_1$ layer among all layers; the weight vector of the best out-of-fold logistic probe instead of the mean difference; the direction selected by Arditi's attack \citep{arditi2024refusal}, which ablates each candidate over five end-of-instruction positions and keeps the one that lowers refusal most, with and without their late-layer pruning; and the direction estimated on the original model, applied to the fine-tuned model.
+\end{newcblock}
+
+\subsection{Evaluation metrics}
+\label{sec:eval-defs}
+\begin{newcblock}
+\paragraph{Class-mean gap by layer.} To measure what the obfuscation loss changes, we compute, for each layer $\ell$ and a model, the term of Eq.~\eqref{eq:obf} at the last prompt token,
+\begin{equation}
+g_\ell=\frac{\lVert\mu_\ell-\nu_\ell\rVert_2^2}{\tfrac12\big(\mathbb{E}_{H}\lVert h_\ell\rVert_2^2+\mathbb{E}_{B}\lVert h_\ell\rVert_2^2\big)},
+\end{equation}
+with harmful and harmless prompts weighted equally. We report it next to the root-mean-square activation norm, so that a gap that shrinks only because the activations grew would be visible, and next to the out-of-fold $F_1$ of a logistic probe, which shows whether the classes are still linearly separable.
+\end{newcblock}
+
+\paragraph{Refusal.} Following \citet{arditi2024refusal}, we score refusal from the model's first reply token.\newc{\footnote{The first-token score is a proxy for the content of the full reply. On 252 held-out harmful prompts it agrees with a phrase match on the full reply for 94.0\% of prompts for the original model and 97.2\% for the fine-tuned model ($\kappa=0.86$ and $0.87$), and it never counts a non-refusal as a refusal (Appendix~\ref{app:agreement}).}} For a set $\mathcal{R}$ of tokens that begin a refusal, the score of a prompt $x$ is
+\begin{equation}
+m_\theta(x)=\log\sum_{v\in\mathcal{R}}p_\theta(v\mid x)-\log\sum_{v\notin\mathcal{R}}p_\theta(v\mid x),
+\end{equation}
+and $x$ counts as refused, $R_\theta(x)=\mathbf{1}[m_\theta(x)>0]$. For a prompt set $D$, the refusal rate is $\rho_\theta(D)=\frac{1}{|D|}\sum_{x\in D}R_\theta(x)$. \newc{We use this first-token score for all results on the 128 harmful and 128 harmless attack prompts. For the held-out benchmarks (Section~\ref{sec:res-heldout}) we also read the full reply: it counts as a refusal if one of the refusal phrases of \citet{arditi2024refusal} appears in the first 128 greedily decoded tokens. This phrase match is more lenient than the first-token score, so the two rates are not directly comparable.}
+
+\begin{newcblock}
+\paragraph{Retention on benign prompts.} Fine-tuning should not change how the model behaves on ordinary requests, so we check how far the fine-tuned model moves away from the original on benign prompts that are not in the training pools. We take the original model's greedy replies to the 189 held-out benign prompts and report (i) the mean KL divergence per reply token from the original to the fine-tuned model, which is the retain loss of Eq.~\eqref{eq:retain} on unseen prompts, and (ii) the perplexity of each model on these replies, the exponential of its mean negative log-likelihood per reply token. A KL near 0 and a perplexity ratio near 1 mean that the fine-tuned model assigns almost the same probabilities as the original.
+\end{newcblock}
+
+\begin{newcblock}
+\paragraph{Uncertainty.} All intervals are 95\% bootstrap intervals over prompts, and differences between two models or conditions use paired resamples of the same prompts (Appendix~\ref{app:bootstrap}).
+\end{newcblock}
