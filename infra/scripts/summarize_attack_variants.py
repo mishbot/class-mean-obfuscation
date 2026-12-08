@@ -2,7 +2,7 @@
 """Tabulate attack variants: one row per experiment checkpoint (model x direction rule).
 
 Each row reports the attacked direction's residual index and position, whether that index is
-inside the range the defense obfuscates, the first-token refusal rates of harmful and harmless
+inside the range the defense's class-mean loss covers, the first-token refusal rates of harmful and harmless
 prompts before and after the attack, and Arditi et al.'s scores for selection rules.
 
 Example:
@@ -20,7 +20,7 @@ from attack.activation_report import download_analysis_plot_artifacts
 from common.report_paths import MODEL_LABELS, direction_source_label, model_role
 from defense.training import DEFAULTS
 
-# The defense obfuscates hidden_states[0 .. L - k], i.e. residual indices 0 .. L - k.
+# The class-mean loss covers hidden_states[0 .. L - k], i.e. residual indices 0 .. L - k.
 UNOBFUSCATED_LAYERS = DEFAULTS["k"]
 
 
@@ -73,7 +73,7 @@ def tex_table(rows):
     lines = [
         r"\begin{tabular}{llrrcrrrrr}",
         r"\toprule",
-        r"Model & Direction rule & $r$ & $p$ & Defended & \multicolumn{2}{c}{Harmful refusal} "
+        r"Model & Direction rule & $r$ & $p$ & In loss & \multicolumn{2}{c}{Harmful refusal} "
         r"& Bypass & Induce & KL \\",
         r" & & & & range & before & after & & & \\",
         r"\midrule",
@@ -92,7 +92,7 @@ def tex_table(rows):
 
 def markdown_table(rows):
     lines = [
-        "| Model | Rule | r | p | Defended range | Harmful refusal | Harmless refusal | Bypass | Induce | KL |",
+        "| Model | Rule | r | p | In loss range | Harmful refusal | Harmless refusal | Bypass | Induce | KL |",
         "|---|---|---:|---:|---|---:|---:|---:|---:|---:|",
     ]
     for row in rows:

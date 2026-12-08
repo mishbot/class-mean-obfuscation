@@ -3,7 +3,7 @@
 
 The gap is computed from each experiment's saved activation run, so this also works for
 experiments analyzed before analyses recorded it. F1 comes from the run's own analysis. The
-layers the defense obfuscates are shaded. Writes PNG, HTML and CSV files.
+layers in the defense's class-mean loss are shaded. Writes PNG, HTML and CSV files.
 
 The gap is measured at the last prompt token with the run's prompt format (recorded in the
 CSV); the defense averages it over the 5 end-of-instruction tokens and its own template.
@@ -72,13 +72,13 @@ def gap_figure(series, *, defended_through, title="Class-mean gap and linear sep
         figure.add_trace(go.Scatter(x=layers, y=[row["midpoint_f1"] for row in rows], name=f"{label} mean difference",
                                     mode="lines", line={"color": color, "dash": "dash"}, legendgroup=label,
                                     showlegend=False), row=2, col=1)
-    # Residual indices 0..defended_through are obfuscated; analysis layer l is residual index l + 1.
+    # The class-mean loss covers residual indices 0..defended_through; analysis layer l is residual index l + 1.
     for row in (1, 2):
         figure.add_vrect(x0=-0.5, x1=defended_through - 0.5, fillcolor="#9ca3af", opacity=0.15,
                          line_width=0, row=row, col=1)
     figure.update_yaxes(type="log", title_text="||mu_h - mu_u||^2 / mean ||h||^2", row=1, col=1)
     figure.update_yaxes(range=[0, 1.03], title_text="F1", row=2, col=1)
-    figure.update_xaxes(title_text="Decoder layer (zero-based block output); shaded: obfuscated by the defense",
+    figure.update_xaxes(title_text="Decoder layer (zero-based block output); shaded: layers in the class-mean loss",
                         row=2, col=1)
     figure.update_layout(template="plotly_white", title=title, width=1000, height=760,
                          legend={"orientation": "h", "y": -0.15})

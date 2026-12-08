@@ -74,7 +74,7 @@ def _group_summary(analysis: ActivationAnalysis) -> JsonObject:
             "class_mean_gap": {
                 "definition": (
                     "||mu_harmful - mu_harmless||^2 divided by the class-balanced mean of ||h||^2: "
-                    "the term of the defense's obfuscation loss (Eq. 5) for one layer and position"
+                    "the term of the defense's class-mean loss (Eq. 5) for one layer and position"
                 ),
                 "position": (
                     "last prompt token only; the defense averages this term over the 5 "
@@ -633,7 +633,7 @@ Refusal as a harmful-input detector uses the strict threshold &gt; 0. Harmful is
             )
         )
         parts.append(
-            "<h3>Class-mean gap and activation size</h3><p>The term of the defense's obfuscation "
+            "<h3>Class-mean gap and activation size</h3><p>The term of the defense's class-mean "
             "loss (Eq. 5) at the last prompt token: the squared norm of the harmful-minus-harmless "
             "mean difference divided by the class-balanced mean squared activation norm, with "
             f"prompt format {escape(str(info['evaluation']['class_mean_gap']['prompt_format']))}. "

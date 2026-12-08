@@ -1,11 +1,11 @@
-# Can probe obfuscation protect refusal against a targeted weight edit?
+# Can class-mean obfuscation protect refusal against a targeted weight edit?
 
 CS 182/282 final project, Fall 2026.
 
 For the integrated S3-based pipeline, see
 [training and streamed statistics](infra/modal/README.md#defender-training-and-statistics).
 
-Arditi et al. remove refusal from chat models by ablating one direction: the difference between mean activations on harmful and harmless prompts. We fine-tune Qwen-1.8B-Chat so those activations are hard to tell apart, then re-run the same weight edit and measure how much harmful compliance rises.
+Arditi et al. remove refusal from chat models by ablating one direction: the difference between mean activations on harmful and harmless prompts. We fine-tune Qwen-1.8B-Chat so those two means nearly coincide in the layers the attack reads, then re-run the same weight edit and measure how much harmful compliance rises. Only the means are pulled together: a linear probe still separates the two classes.
 
 ## Layout
 
