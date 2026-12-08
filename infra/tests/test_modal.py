@@ -406,6 +406,29 @@ class ModalAdapterTest(unittest.TestCase):
         self.assertEqual(score.call_args.kwargs["selected"], selected)
         report.assert_called_once_with(output, provenance, {})
 
+    def test_local_source_tasks_import_the_uploaded_checkout_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name in runner.LIBRARY_PACKAGES:
+                os.mkdir(os.path.join(directory, name))
+            path = ["/app/.venv/lib/python3.11/site-packages"]
+            with patch.object(runner, "LOCAL_SOURCE_ROOT", directory), \
+                    patch.object(sys, "path", list(path)), \
+                    patch.dict(sys.modules, {}, clear=False):
+                for name in runner.LIBRARY_PACKAGES:
+                    sys.modules.pop(name, None)
+                runner._prefer_local_sources()
+                self.assertEqual(sys.path, [directory, *path])
+                sys.modules["evaluation"] = ModuleType("evaluation")
+                with self.assertRaisesRegex(RuntimeError, "imported before"):
+                    runner._prefer_local_sources()
+            with patch.object(runner, "LOCAL_SOURCE_ROOT", os.path.join(directory, "missing")), \
+                    patch.object(sys, "path", list(path)):
+                runner._prefer_local_sources()
+                self.assertEqual(sys.path, path)
+        self.assertEqual(
+            runner.LOCAL_SOURCE_TASKS, {"compare_validation_outputs", "evaluate_refusal", "evaluate_kl"}
+        )
+
     def test_kl_entrypoint_runs_scorer_on_gpu_and_writes_report(self):
         app, worker, image = MagicMock(), MagicMock(), MagicMock()
         app.function.return_value.return_value = worker
