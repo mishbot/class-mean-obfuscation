@@ -177,12 +177,20 @@ disk. The cache is an optimization and can be deleted using Modal's Volume tools
 when no jobs are running; the next invocation rebuilds it from S3. Modal compute,
 Volume storage, and AWS requests/data transfer are billed by their providers.
 
-The only local source uploaded with the worker is `infra.modal`. Core project
-code and ML dependencies come from the selected ECR image. Publish a new image
-to use changes to the library packages; editing the checkout alone does not update
-remote model behavior. The Modal image adaptation clears the inference Docker
-entrypoint and enables pip in the image's existing virtual environment only
-during explicit preparation.
+ML dependencies always come from the selected ECR image. Which library code runs
+depends on the task:
+
+- The standalone `compare_validation_outputs`, `evaluate_kl`, `evaluate_refusal`,
+  `orthogonalize_model` and `select_direction` commands upload this checkout's library
+  packages and import them before the image's copy (`LOCAL_SOURCE_TASKS` in
+  `_runner.py`). Library edits take effect without a new image.
+- Experiment stages and the other tasks (`infer`, `collect_activations`, the CPU analysis
+  and defense training) upload only `infra.modal` and run the library installed in the
+  image. Publish a new image to use library changes there.
+- Model import and seeding build their own small image from this checkout.
+
+The Modal image adaptation clears the inference Docker entrypoint and enables pip in
+the image's existing virtual environment only during explicit preparation.
 
 New CodeBuild releases use eStargz compression for faster first-time imports
 into Modal. Existing gzip images keep their old format; rebuild and publish a

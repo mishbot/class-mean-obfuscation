@@ -353,6 +353,36 @@ class ModalAdapterTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timeout"):
             runner.run_task("infer", {"device": "auto"}, timeout=0)
 
+    def test_only_local_source_tasks_upload_and_prefer_the_checkout(self):
+        class StopBeforeWork(Exception):
+            pass
+
+        for task in [*sorted(runner.LOCAL_SOURCE_TASKS), "infer", "collect_activations"]:
+            local = task in runner.LOCAL_SOURCE_TASKS
+            with self.subTest(task=task):
+                app, image = MagicMock(), MagicMock()
+                image.add_local_python_source.return_value = image
+                app.function.return_value.return_value.remote.return_value = "done"
+                app.run.return_value = nullcontext()
+                with patch.dict(os.environ, {"CS182_MODAL_IMAGE": self.image}), \
+                        patch("boto3.Session", return_value=self.session()), \
+                        patch.object(runner, "runtime_image", return_value=image), \
+                        patch.object(runner.modal, "App", return_value=app), \
+                        patch.object(runner.modal.Volume, "from_name", return_value="volume"), \
+                        patch.object(runner.modal, "enable_output", return_value=nullcontext()):
+                    self.assertEqual(runner.run_task(task, {"device": "cpu"}), "done")
+                self.assertIs(app.function.call_args.kwargs["image"], image)
+                if local:
+                    image.add_local_python_source.assert_called_once_with(*runner.LIBRARY_PACKAGES)
+                else:
+                    image.add_local_python_source.assert_not_called()
+                # The remote worker must also import the uploaded checkout before the image's copy.
+                with patch.object(runner, "_prefer_local_sources") as prefer, \
+                        patch.object(runner.logging, "basicConfig", side_effect=StopBeforeWork):
+                    with self.assertRaises(StopBeforeWork):
+                        runner.execute_task(task, {})
+                self.assertEqual(prefer.call_count, int(local))
+
     def test_entrypoints_forward_options_and_print_results_once(self):
         with patch.object(infer, "run_task", return_value="answer") as run, \
                 patch("sys.stdout", new_callable=io.StringIO) as stdout:
