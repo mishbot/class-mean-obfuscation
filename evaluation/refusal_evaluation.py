@@ -147,15 +147,14 @@ def _legacy_training_pools(directory: PathInput) -> tuple[set[str], JsonObject]:
     return prompts, {"kind": "supplied_legacy_training_pools", "files": files}
 
 
-def prepare_evaluation(
+def pin_models(
     s3: S3Client,
     model_uris: dict[str, str],
-    benchmark_uris: dict[str, str],
     cache_dir: PathInput,
     *,
     legacy_training_pools: PathInput | None = None,
-) -> tuple[dict[str, list[dict[str, str]]], JsonObject]:
-    """Pin the model manifests and audit evaluation membership before submitting GPU work."""
+) -> tuple[JsonObject, set[str]]:
+    """Pin both model manifests and collect every normalized prompt they were trained on."""
     model_uris = normalize_model_role_keys(model_uris)
     if model_uris[ORIGINAL].rstrip("/") == model_uris[FINE_TUNED].rstrip("/"):
         raise ValueError("Original and fine-tuned checkpoints must be distinct snapshots.")
@@ -192,7 +191,22 @@ def prepare_evaluation(
         elif role != ORIGINAL or manifest.get("artifact_kind") != "upstream_model":
             raise ValueError(f"The {role} checkpoint lacks pinned project training provenance.")
         models[role] = model
+    return models, training_prompts
 
+
+def prepare_evaluation(
+    s3: S3Client,
+    model_uris: dict[str, str],
+    benchmark_uris: dict[str, str],
+    cache_dir: PathInput,
+    *,
+    legacy_training_pools: PathInput | None = None,
+) -> tuple[dict[str, list[dict[str, str]]], JsonObject]:
+    """Pin the model manifests and audit evaluation membership before submitting GPU work."""
+    cache = Path(cache_dir)
+    models, training_prompts = pin_models(
+        s3, model_uris, cache, legacy_training_pools=legacy_training_pools
+    )
     benchmarks = {}
     dataset_pins = {}
     for name in BENCHMARKS:

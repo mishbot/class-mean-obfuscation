@@ -150,13 +150,13 @@ def execute_task(task, options):
     from infra.modal._cache import SnapshotCache
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    if task == "evaluate_refusal":
+    if task in {"evaluate_refusal", "evaluate_kl"}:
         snapshots = [("models", model["uri"]) for model in options["models"].values()]
     else:
         snapshots = [("models", options["model_s3_uri"])]
     if task in {"collect_activations", "compare_validation_outputs"}:
         snapshots.append(("datasets", options["dataset_s3_uri"]))
-    elif task not in {"infer", "orthogonalize_model", "evaluate_refusal"}:
+    elif task not in {"infer", "orthogonalize_model", "evaluate_refusal", "evaluate_kl"}:
         raise ValueError(f"Unknown task: {task}")
     if task == "compare_validation_outputs":
         snapshots.append(("models", options["orthogonalized_model_s3_uri"]))
@@ -188,6 +188,10 @@ def execute_task(task, options):
                 from evaluation.refusal_evaluation import score_checkpoints
 
                 return score_checkpoints(s3, cache_dir=working, **options)
+            if task == "evaluate_kl":
+                from evaluation.kl_evaluation import score_kl
+
+                return score_kl(s3, cache_dir=working, **options)
             from common.activations import collect
 
             return collect(s3, cache_dir=working, **options)
@@ -213,7 +217,7 @@ def run_task(task, options, *, gpu="T4", timeout=3600, reference=None, region=No
     session = boto3.Session(region_name=region) if region else boto3.Session()
     credentials = aws_environment(session)
     image = runtime_image(reference)
-    if task in {"compare_validation_outputs", "evaluate_refusal"}:
+    if task in {"compare_validation_outputs", "evaluate_refusal", "evaluate_kl"}:
         image = image.add_local_python_source(*LIBRARY_PACKAGES)
     volume = modal.Volume.from_name(CACHE_VOLUME, create_if_missing=True, version=2)
     volumes = {CACHE_MOUNT: volume}

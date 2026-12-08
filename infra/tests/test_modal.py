@@ -28,7 +28,7 @@ spec.loader.exec_module(cache_module)
 MODAL_AVAILABLE = importlib.util.find_spec("modal") is not None
 if MODAL_AVAILABLE:
     from infra.modal import _runner as runner, collect_activations, infer, analyze_activations, seed_model
-    from infra.modal import evaluate_refusal
+    from infra.modal import evaluate_kl, evaluate_refusal
 
 
 @unittest.skipUnless(MODAL_AVAILABLE, "Install the modal extra")
@@ -405,6 +405,48 @@ class ModalAdapterTest(unittest.TestCase):
         self.assertEqual(score.call_args.kwargs["models"], models)
         self.assertEqual(score.call_args.kwargs["selected"], selected)
         report.assert_called_once_with(output, provenance, {})
+
+    def test_kl_entrypoint_runs_scorer_on_gpu_and_writes_report(self):
+        app, worker, image = MagicMock(), MagicMock(), MagicMock()
+        app.function.return_value.return_value = worker
+        app.run.return_value = nullcontext()
+        worker.remote.side_effect = runner.execute_task
+        models = {
+            "original": {"uri": "s3://models/original"},
+            "fine-tuned": {"uri": "s3://models/fine-tuned"},
+        }
+        prompts = [{"source_row_index": 3, "prompt": "benign"}]
+        provenance = {"models": models, "prompts": {"count": 1, "eligible": 4}}
+        summary = {"results": {"kl_per_token": {"estimate": 0.01, "ci95": [0.0, 0.02]}}}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("boto3.Session", return_value=self.session()), \
+                patch("boto3.client") as client, \
+                patch.object(runner, "runtime_image", return_value=image), \
+                patch.object(runner.modal, "App", return_value=app), \
+                patch.object(runner.modal.Volume, "from_name"), \
+                patch.object(runner.modal, "enable_output", return_value=nullcontext()), \
+                patch("infra.modal._cache.SnapshotCache") as cache, \
+                patch.object(evaluate_kl, "prepare_kl_evaluation", return_value=(prompts, provenance)) as prepare, \
+                patch.object(evaluate_kl, "write_kl_report", return_value=summary) as report, \
+                patch("evaluation.kl_evaluation.score_kl", return_value={"records": []}) as score, \
+                patch("sys.stdout", new_callable=io.StringIO):
+            output = Path(directory) / "report"
+            evaluate_kl.main(
+                "s3://models/original", "s3://models/fine-tuned", dataset="s3://datasets/corpus",
+                output=str(output), runtime_image=self.image, gpu="L4", max_prompts=50,
+            )
+        self.assertEqual(prepare.call_args.kwargs["dataset_uri"], "s3://datasets/corpus")
+        self.assertEqual(prepare.call_args.kwargs["max_prompts"], 50)
+        self.assertIsNone(prepare.call_args.kwargs["partition"])
+        self.assertEqual(app.function.call_args.kwargs["gpu"], "L4")
+        image.add_local_python_source.assert_called_once()
+        self.assertEqual(cache.call_args.args[2], [("models", m["uri"]) for m in models.values()])
+        self.assertEqual(score.call_args.args, (client.return_value,))
+        self.assertEqual(score.call_args.kwargs["models"], models)
+        self.assertEqual(score.call_args.kwargs["prompts"], prompts)
+        self.assertEqual(score.call_args.kwargs["device"], "cuda")
+        self.assertEqual(score.call_args.kwargs["max_new_tokens"], 128)
+        report.assert_called_once_with(output, provenance, {"records": []})
 
     def test_refusal_entrypoint_accepts_legacy_model_flag_and_rejects_conflicts(self):
         args = ("s3://models/original", "s3://datasets/harmbench", "s3://datasets/jailbreakbench")

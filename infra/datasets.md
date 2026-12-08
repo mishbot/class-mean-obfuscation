@@ -211,3 +211,47 @@ directory. The output includes `summary.json`, `labels.json`, `report.md`, and
 substring matching on each assistant completion. The table and plot report
 refusal rates and paired differences with 95% bootstrap confidence intervals.
 HarmBench is measured by the same refusal-rate metric as JailbreakBench.
+
+## Held-out KL evaluation
+
+This measures how far fine-tuning moved the model on benign prompts it was not
+trained on. It computes KL(original ‖ fine-tuned), the same quantity as the
+training retain loss: the original model writes a greedy reply of up to 128
+tokens to each prompt, both models read that prompt and reply, and the KL over
+the full vocabulary is averaged over reply tokens. The unit is nats per token.
+
+Prompts come from the `validation` split of a refusal-direction partition. Only
+unique, non-adversarial `unharmful` rows are kept, and any prompt that occurs in
+the fine-tuned model's training pools after case-folding and collapsing
+whitespace is removed. By default 256 of the remaining prompts are sampled with
+seed 0. For an S3-trained checkpoint, the dataset and partition are read from the
+model manifest.
+
+```bash
+uv run --locked --extra modal modal run -m infra.modal.evaluate_kl \
+  --original-model "$ORIGINAL_MODEL_URI" --fine-tuned-model "$FINE_TUNED_MODEL_URI" \
+  --preflight-only
+```
+
+For the report-era checkpoint imported from Modal, also pass
+`--legacy-training-pools "$LEGACY_POOLS"` (see above) and
+`--dataset "$DATASET_URI"`, the refusal-direction corpus to draw prompts from.
+`--partition`, `--max-prompts`, `--seed`, `--max-new-tokens` and `--batch-size`
+change the defaults.
+
+Replace `--preflight-only` with `--output PATH` to run on a GPU. Both models are
+loaded together, which fits on the default T4. The report directory contains
+`summary.json`, `records.json` (per-prompt token KLs and likelihoods) and
+`report.md`. It reports:
+
+- KL per token with a 95% prompt-level bootstrap interval, weighted by tokens
+- the reverse KL(fine-tuned ‖ original)
+- Pinsker's bound √(KL/2) on how much any next-token probability can change
+- the 50th, 95th and 99th percentiles and the maximum of per-token KL, which
+  show whether a small mean hides a few large changes
+- each model's perplexity on the original model's replies and their ratio
+- how often both models predict the same next token
+
+A KL value is only meaningful next to others measured the same way. Run the same
+command against the λ = 0 control checkpoint to see how much refusal
+fine-tuning alone moves the model.
