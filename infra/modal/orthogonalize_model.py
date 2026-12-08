@@ -1,4 +1,4 @@
-"""Remove an analysis direction from Qwen residual writers and publish a new S3 model."""
+"""Remove an analysis or selection direction from Qwen residual writers and publish a new S3 model."""
 
 import modal
 
@@ -10,13 +10,16 @@ app = modal.App("cs182-modal-orthogonalization-cli")
 
 
 @app.local_entrypoint()
-def main(model_s3_uri: str, analysis_s3_uri: str, rhat: str = DEFAULT_RHAT, device: str = "auto",
-         gpu: str = "T4", timeout: int = 3600):
-    # An explicit analysis keeps a newer run from silently changing the removed direction.
+def main(model_s3_uri: str, analysis_s3_uri: str = "", selection_s3_uri: str = "", rhat: str = DEFAULT_RHAT,
+         device: str = "auto", gpu: str = "T4", timeout: int = 3600):
+    # An explicit source keeps a newer run from silently changing the removed direction.
+    if bool(analysis_s3_uri) == bool(selection_s3_uri):
+        raise ValueError("Pass exactly one of --analysis-s3-uri or --selection-s3-uri.")
     parse_s3_uri(model_s3_uri)
-    parse_s3_uri(analysis_s3_uri)
+    parse_s3_uri(analysis_s3_uri or selection_s3_uri)
     if device not in {"auto", "cpu", "cuda"}:
         raise ValueError("--device must be auto, cpu, or cuda")
-    print(run_task("orthogonalize_model", dict(model_s3_uri=model_s3_uri,
-                                              analysis_s3_uri=analysis_s3_uri,
+    source = (dict(analysis_s3_uri=analysis_s3_uri) if analysis_s3_uri
+              else dict(selection_s3_uri=selection_s3_uri))
+    print(run_task("orthogonalize_model", dict(model_s3_uri=model_s3_uri, **source,
                                               rhat=rhat, device=device), gpu=gpu, timeout=timeout))

@@ -29,6 +29,7 @@ MODAL_AVAILABLE = importlib.util.find_spec("modal") is not None
 if MODAL_AVAILABLE:
     from infra.modal import _runner as runner, collect_activations, infer, analyze_activations, seed_model
     from infra.modal import evaluate_refusal
+    from infra.modal import experiment_stage, orthogonalize_model, select_direction
 
 
 @unittest.skipUnless(MODAL_AVAILABLE, "Install the modal extra")
@@ -266,7 +267,8 @@ class ModalAdapterTest(unittest.TestCase):
         image.entrypoint.assert_called_once_with([])
         image.run_commands.assert_called_once_with(
             "/app/.venv/bin/python -m ensurepip --upgrade",
-            "/app/.venv/bin/python -I -c 'import common, attack, defense, evaluation, provisioning'",
+            "/app/.venv/bin/python -I -c "
+            "'import common, attack, defense, evaluation, provisioning, attack.direction_selection'",
         )
         image.add_local_python_source.assert_not_called()
         for reference in ["", "runtime:latest", self.image.split(":")[0], "https://example.com/image"]:
@@ -443,11 +445,60 @@ class ModalAdapterTest(unittest.TestCase):
                 infer.main("s3://models/snapshot", "hello")
             self.assertEqual(stdout.getvalue(), "")
 
+    def test_attack_entrypoint_takes_exactly_one_direction_source(self):
+        with patch.object(orthogonalize_model, "run_task", return_value="s3://models/edited") as run, \
+                patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            orthogonalize_model.main("s3://models/source", selection_s3_uri="s3://analyses/runs/selections/m/s",
+                                     rhat="arditi_selection")
+            orthogonalize_model.main("s3://models/source", analysis_s3_uri="s3://analyses/runs/r/a")
+        self.assertEqual(stdout.getvalue(), "s3://models/edited\ns3://models/edited\n")
+        self.assertEqual(run.call_args_list[0].args, ("orthogonalize_model", dict(
+            model_s3_uri="s3://models/source", selection_s3_uri="s3://analyses/runs/selections/m/s",
+            rhat="arditi_selection", device="auto")))
+        self.assertEqual(run.call_args_list[1].args[1], dict(
+            model_s3_uri="s3://models/source", analysis_s3_uri="s3://analyses/runs/r/a",
+            rhat="diff_of_means_max_f1", device="auto"))
+        with patch.object(orthogonalize_model, "run_task") as run:
+            for sources in [{}, dict(analysis_s3_uri="s3://a/b", selection_s3_uri="s3://c/d")]:
+                with self.subTest(sources=sources), self.assertRaisesRegex(ValueError, "exactly one"):
+                    orthogonalize_model.main("s3://models/source", **sources)
+            run.assert_not_called()
+
+    def test_selection_entrypoint_forwards_options_and_defaults_output_to_analysis_root(self):
+        with patch.object(select_direction, "run_task", return_value="s3://analyses/runs/selections/m/s/manifest.json") as run, \
+                patch.dict(os.environ, {"ANALYSIS_URI": "s3://analyses/runs"}), \
+                patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            select_direction.main("s3://models/source", "s3://datasets/data", prompt_format="qwen-chatml-no-system-v1")
+        self.assertEqual(stdout.getvalue(), "s3://analyses/runs/selections/m/s/manifest.json\n")
+        task, options = run.call_args.args
+        self.assertEqual(task, "select_direction")
+        self.assertEqual(options, dict(
+            model_s3_uri="s3://models/source", dataset_s3_uri="s3://datasets/data", output_s3_uri="s3://analyses/runs",
+            partition_s3_uri=None, sample_size=256, validation_sample_size=64, seed=0, batch_size=32,
+            max_input_tokens=2048, include_final_residual=True, prompt_format="qwen-chatml-no-system-v1",
+            device="auto"))
+        with patch.object(select_direction, "run_task") as run, patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "ANALYSIS_URI"):
+                select_direction.main("s3://models/source", "s3://datasets/data")
+            run.assert_not_called()
+
+    def test_selection_stage_gets_a_gpu_and_the_snapshot_cache(self):
+        app = MagicMock()
+        request = dict(task="select_direction", runtime_image=self.image, options=dict(device="auto"))
+        with patch.object(experiment_stage, "runtime_image", return_value="image"), \
+                patch.object(experiment_stage.modal, "App", return_value=app), \
+                patch.object(experiment_stage.modal.Volume, "from_name", return_value="volume"), \
+                patch.object(experiment_stage.modal.Secret, "from_dict", return_value="secret"):
+            experiment_stage.create_worker(request, {}, prepare_image=False)
+        config = app.function.call_args.kwargs
+        self.assertEqual(config["gpu"], "T4")
+        self.assertIn("volumes", config)
+
     def test_cli_help_loads_without_image_or_credentials(self):
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith(("AWS_", "MODAL_TOKEN_", "CS182_MODAL_"))}
         environment["AWS_EC2_METADATA_DISABLED"] = "true"
-        for script in ["infer.py", "collect_activations.py"]:
+        for script in ["infer.py", "collect_activations.py", "select_direction.py", "orthogonalize_model.py"]:
             result = subprocess.run([sys.executable, "-m", "modal", "run", str(MODAL_DIR / script), "--help"],
                                     capture_output=True, text=True, env=environment)
             self.assertEqual(result.returncode, 0, result.stderr)

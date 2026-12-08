@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from infra.modal._experiment import STAGES, atomic_save
 from attack.analysis_directions import DEFAULT_RHAT, RHAT_CHOICES
+from attack.direction_selection import SELECTION_SELECTORS
 from common.model_artifacts import parse_s3_uri
 from common.report_paths import (
     FINE_TUNED,
@@ -132,7 +133,8 @@ def main():
     parser.add_argument("--rhat", choices=RHAT_CHOICES, default=DEFAULT_RHAT,
                         help="Direction removed by the attack (default: %(default)s, the analysis's best "
                              "midpoint-F1 layer below its late-layer cutoff; "
-                             "diff_of_means_max_f1_all_layers drops the cutoff)")
+                             "diff_of_means_max_f1_all_layers drops the cutoff; arditi_selection and "
+                             "arditi_selection_all_layers add a direction_selection stage)")
     parser.add_argument("--project", default=os.environ.get("CS182_PROJECT", "cs182-cddr"))
     parser.add_argument("--region", default=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1")
     parser.add_argument("--modal-profile", help="Modal profile; otherwise use the existing Modal configuration")
@@ -353,10 +355,23 @@ def main():
 
         original_activations = collect(env["MODEL_URI"], "original")
         original_report = analyze(original_activations, "original")
+        if args.rhat in SELECTION_SELECTORS:
+            print("\n=== Score every candidate direction with Arditi et al.'s selection rule ===", flush=True)
+            # The prompt format matches activation collection; batch 32 follows the reference.
+            chosen = stage("direction_selection", "select_direction",
+                           dict(model_s3_uri=env["MODEL_URI"], dataset_s3_uri=env["DATASET_URI"],
+                                output_s3_uri=env["ANALYSIS_URI"], partition_s3_uri=args.partition_s3_uri,
+                                sample_size=args.sample_size, validation_sample_size=64, seed=args.seed,
+                                batch_size=32, max_input_tokens=args.max_input_tokens,
+                                include_final_residual=True, prompt_format="original-qwen-chatml-v1",
+                                device="auto"),
+                           f"{env['ANALYSIS_URI']}/selections/MODEL/SELECTION/manifest.json", "/manifest.json")
+            source = dict(selection_s3_uri=chosen)
+        else:
+            source = dict(analysis_s3_uri=original_report.rsplit("/", 1)[0])
         print(f"\n=== Orthogonalize using direction {args.rhat} ===", flush=True)
         edited = stage("orthogonalized_model", "orthogonalize_model",
-                       dict(model_s3_uri=env["MODEL_URI"], analysis_s3_uri=original_report.rsplit("/", 1)[0],
-                            rhat=args.rhat, device="auto"),
+                       dict(model_s3_uri=env["MODEL_URI"], **source, rhat=args.rhat, device="auto"),
                        "s3://MODELS_BUCKET/models/ORTHOGONALIZED_MODEL")
         edited_activations = collect(edited, "orthogonalized")
         analyze(edited_activations, "orthogonalized")

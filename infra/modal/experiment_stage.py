@@ -59,7 +59,7 @@ def create_worker(request, credentials, *, prepare_image=True):
                   memory=65536 if task == "analysis" else (2048 if task == "seed_model" else 16384),
                   gpu=None if task in {"analysis", "seed_model", "partition_dataset"} else "T4",
                   timeout=3600, retries=0, serialized=True, include_source=False)
-    if task in {"collect_activations", "orthogonalize_model"}:
+    if task in {"collect_activations", "orthogonalize_model", "select_direction"}:
         config["volumes"] = {CACHE_MOUNT: modal.Volume.from_name(CACHE_VOLUME, create_if_missing=True, version=2)}
     return worker_app, worker_app.function(**config)(execute_stage)
 

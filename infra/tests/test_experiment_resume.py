@@ -236,6 +236,74 @@ class ArtifactValidationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Upstream manifest changed"):
             self.validate()
 
+    def publish_selection(self, **settings):
+        prefix = "runs/selections/model/selection"
+        entries = []
+        for name in ("selection.json", "directions.npz", "report.html"):
+            body = name.encode()
+            self.s3.objects["analyses", f"{prefix}/{name}"] = body
+            entries.append(dict(key=f"{prefix}/{name}", size=len(body), sha256=hashlib.sha256(body).hexdigest()))
+        values = {**dict(sample_size=10, validation_sample_size=64, seed=0, batch_size=32, max_input_tokens=2048,
+                         include_final_residual=True, prompt_format="original-qwen-chatml-v1"), **settings}
+        manifest = dict(schema_version=1, status="complete", kind="direction_selection", selection_id="selection",
+                        artifacts=entries, settings=values,
+                        model=dict(s3_uri="s3://models/model",
+                                   manifest_sha256=self.inputs["s3://models/model/artifact-manifest.json"]),
+                        dataset=dict(s3_uri="s3://datasets/data",
+                                     manifest_sha256=self.inputs["s3://datasets/data/artifact-manifest.json"],
+                                     partition=dict(s3_uri="s3://datasets/partition.json",
+                                                    sha256=self.inputs["s3://datasets/partition.json"])))
+        uri = f"s3://analyses/{prefix}/manifest.json"
+        state.put_json(self.s3, uri, manifest)
+        return uri
+
+    def test_selection_is_bound_to_model_dataset_partition_and_settings(self):
+        options = dict(model_s3_uri="s3://models/model", dataset_s3_uri="s3://datasets/data",
+                       partition_s3_uri="s3://datasets/partition.json", output_s3_uri="s3://analyses/runs",
+                       sample_size=10, validation_sample_size=64, seed=0, batch_size=32, max_input_tokens=2048,
+                       include_final_residual=True, prompt_format="original-qwen-chatml-v1", device="auto")
+        request = dict(task="select_direction", options=options, inputs=self.inputs)
+        uri = self.publish_selection()
+        self.assertEqual(state.validate_result(self.s3, request, uri), uri)
+        self.assertEqual(state.result_manifest(request, uri), uri)
+        for key, wrong in [("seed", 1), ("include_final_residual", False), ("prompt_format", "qwen-chatml-no-system-v1")]:
+            with self.subTest(key=key):
+                self.publish_selection(**{key: wrong})
+                with self.assertRaisesRegex(ValueError, "selection provenance or settings differ"):
+                    state.validate_result(self.s3, request, uri)
+        self.publish_selection()
+        self.s3.objects.pop(("analyses", "runs/selections/model/selection/report.html"))
+        with self.assertRaises(self.s3.exceptions.NoSuchKey):
+            state.validate_result(self.s3, request, uri)
+
+    def test_attack_from_a_selection_must_record_that_exact_selection(self):
+        selection_uri = self.publish_selection()
+        inputs = {**self.inputs, selection_uri: state.document(self.s3, selection_uri)[1]}
+        options = dict(model_s3_uri="s3://models/model", selection_s3_uri=selection_uri,
+                       rhat="arditi_selection", device="auto")
+        files = {name: name.encode() for name in ("config.json", "tokenizer_config.json", "qwen.tiktoken",
+                                                  "configuration_qwen.py", "modeling_qwen.py",
+                                                  "tokenization_qwen.py", "model.safetensors")}
+        for name, body in files.items():
+            self.s3.objects["models", f"edited/{name}"] = body
+        manifest = dict(
+            schema_version=1, model_format="legacy_qwen", artifact_kind="orthogonalized_model",
+            files=[dict(path=name, size=len(body), sha256=hashlib.sha256(body).hexdigest())
+                   for name, body in files.items()],
+            source_model=dict(s3_uri="s3://models/model",
+                              manifest_sha256=inputs["s3://models/model/artifact-manifest.json"]),
+            direction=dict(selection_manifest_uri=selection_uri, selection_manifest_sha256=inputs[selection_uri],
+                           selector="arditi_selection"))
+        state.put_json(self.s3, "s3://models/edited/artifact-manifest.json", manifest)
+        request = dict(task="orthogonalize_model", options=options, inputs=inputs)
+        self.assertEqual(state.validate_result(self.s3, request, "s3://models/edited"), "s3://models/edited")
+        for change in (dict(selector="arditi_selection_all_layers"), dict(selection_manifest_sha256="0" * 64)):
+            with self.subTest(change=change):
+                state.put_json(self.s3, "s3://models/edited/artifact-manifest.json",
+                               {**manifest, "direction": {**manifest["direction"], **change}})
+                with self.assertRaisesRegex(ValueError, "Orthogonalized model provenance differs"):
+                    state.validate_result(self.s3, request, "s3://models/edited")
+
     def test_pinned_document_cannot_silently_change(self):
         pins = {}
         uri = "s3://datasets/partition.json"
@@ -274,7 +342,9 @@ class CheckpointTest(unittest.TestCase):
                 name = command[command.index("--stage") + 1]
                 if name == fail_stage:
                     raise subprocess.CalledProcessError(1, command)
-                if "activations" in name:
+                if name == "direction_selection":
+                    output = "s3://analyses/runs/selections/model/selection/manifest.json\n"
+                elif "activations" in name:
                     output = f"s3://activations/runs/{name}/manifest.json\n"
                 elif "analysis" in name:
                     output = f"s3://analyses/runs/{name}/analysis/report.html\n"
@@ -378,6 +448,27 @@ class CheckpointTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.invoke(["--results-file", str(Path(directory) / "other.json"), "--rhat", "not_a_selector"],
                             Mock())
+
+    def test_selection_rules_add_a_selection_stage_that_feeds_the_attack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            commands = []
+            self.assertEqual(self.invoke(["--results-file", str(path), "--rhat", "arditi_selection"],
+                                         self.fake_execute(commands)), 0)
+            stages = [command[command.index("--stage") + 1] for command, _ in commands if "--stage" in command]
+            self.assertEqual(stages, ["original_activations", "original_analysis", "direction_selection",
+                                      "orthogonalized_model", "orthogonalized_activations", "orthogonalized_analysis"])
+            saved = json.loads(path.read_text())
+            selection = saved["stages"]["direction_selection"]["options"]
+            self.assertEqual((selection["model_s3_uri"], selection["output_s3_uri"], selection["sample_size"],
+                              selection["validation_sample_size"], selection["prompt_format"]),
+                             ("s3://models/original", "s3://analyses/runs", 256, 64, "original-qwen-chatml-v1"))
+            self.assertEqual(saved["stages"]["orthogonalized_model"]["options"], {
+                "model_s3_uri": "s3://models/original",
+                "selection_s3_uri": "s3://analyses/runs/selections/model/selection/manifest.json",
+                "rhat": "arditi_selection", "device": "auto"})
+            commands.clear()
+            self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute(commands)), 0)
 
     def test_fine_tuned_checkpoint_can_resume_at_its_legacy_path(self):
         with tempfile.TemporaryDirectory() as directory:

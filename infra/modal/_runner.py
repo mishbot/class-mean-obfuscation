@@ -14,12 +14,16 @@ TRAINING_VOLUME = "cs182-runs"
 TRAINING_MOUNT = "/runs"
 # Top-level library packages installed in the image and uploaded for local-source tasks.
 LIBRARY_PACKAGES = ("common", "attack", "defense", "evaluation", "provisioning")
-# Fail image preparation, not a GPU task, on images built before the package split.
-LAYOUT_PROBE = f"/app/.venv/bin/python -I -c 'import {', '.join(LIBRARY_PACKAGES)}'"
+# Fail image preparation, not a GPU task, on images built before the package split or before
+# the direction-selection code that experiment stages may import.
+LAYOUT_PROBE = (
+    f"/app/.venv/bin/python -I -c 'import {', '.join(LIBRARY_PACKAGES)}, attack.direction_selection'"
+)
 logger = logging.getLogger(__name__)
 # Bump when the import/adaptation recipe changes, so old prepared images cannot
 # silently stand in for the new recipe. ECR references must be immutable.
-IMAGE_ADAPTER_VERSION = "v2"  # v2: images must contain the five top-level library packages
+# v2: images must contain the five top-level library packages; v3: and attack.direction_selection.
+IMAGE_ADAPTER_VERSION = "v3"
 
 
 def aws_environment(session):
@@ -154,7 +158,7 @@ def execute_task(task, options):
         snapshots = [("models", model["uri"]) for model in options["models"].values()]
     else:
         snapshots = [("models", options["model_s3_uri"])]
-    if task in {"collect_activations", "compare_validation_outputs"}:
+    if task in {"collect_activations", "compare_validation_outputs", "select_direction"}:
         snapshots.append(("datasets", options["dataset_s3_uri"]))
     elif task not in {"infer", "orthogonalize_model", "evaluate_refusal"}:
         raise ValueError(f"Unknown task: {task}")
@@ -179,6 +183,10 @@ def execute_task(task, options):
                 from attack.weight_orthogonalization import orthogonalize_model
 
                 return orthogonalize_model(s3, cache_dir=working, **options)
+            if task == "select_direction":
+                from attack.direction_selection import select_direction
+
+                return select_direction(s3, cache_dir=working, **options)
             if task == "compare_validation_outputs":
                 from evaluation.validation_comparison import compare_validation_outputs
 
@@ -213,7 +221,9 @@ def run_task(task, options, *, gpu="T4", timeout=3600, reference=None, region=No
     session = boto3.Session(region_name=region) if region else boto3.Session()
     credentials = aws_environment(session)
     image = runtime_image(reference)
-    if task in {"compare_validation_outputs", "evaluate_refusal"}:
+    # Standalone tasks whose library code is still changing run the checkout's packages, so
+    # they can be iterated on without rebuilding the image. Experiment stages never do.
+    if task in {"compare_validation_outputs", "evaluate_refusal", "orthogonalize_model", "select_direction"}:
         image = image.add_local_python_source(*LIBRARY_PACKAGES)
     volume = modal.Volume.from_name(CACHE_VOLUME, create_if_missing=True, version=2)
     volumes = {CACHE_MOUNT: volume}
