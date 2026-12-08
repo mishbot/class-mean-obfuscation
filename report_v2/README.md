@@ -14,7 +14,7 @@ best cross-validated F1, removed from the weights (`--rhat diff_of_means_max_f1`
 
 | Question | Result | File |
 |---|---|---|
-| Does the class-mean loss explain the robustness to the simplified attack? | No. The ablation resists it almost as well as v1: harmful recall changes by −0.023 [−0.055, 0.000] for the ablation and −0.016 [−0.039, 0.000] for v1, against −0.797 for the original model. The original and v1 rows match the paper exactly. | [`table1/table1.md`](table1/table1.md) |
+| Does the class-mean loss explain the robustness to the simplified attack? | No. The ablation resists it almost as well as v1: harmful recall changes by −0.023 [−0.055, 0.000] for the ablation and −0.016 [−0.039, 0.000] for v1, against −0.797 for the original model. The original and v1 rows match the paper exactly. Full replies on held-out prompts agree: after the attack the ablation still refuses 83.0% of HarmBench and 82.8% of JailbreakBench prompts, against 6.9% and 6.5% for the original model (that report's "Fine-Tuned Model" columns are the ablation). | [`table1/table1.md`](table1/table1.md), [`held-out-refusal-lambda0/report.md`](held-out-refusal-lambda0/report.md) |
 | Does the loss help against stronger attacks? | Yes. Every other attack hurts the ablation more than v1; see [Stronger attacks](#stronger-attacks-v1-and-the-ablation). | [`attack-variants.tex`](attack-variants.tex), [`experiments.json`](experiments.json) |
 | Does the loss reduce the class-mean gap? | Yes. On validation prompts, v1's gap falls from 0.11 to 0.0005 during training; the ablation's stays at about 0.13. | [`images/training-curves/`](images/training-curves/), [`table1/train/v1-lambda0/metrics.jsonl`](table1/train/v1-lambda0/metrics.jsonl) |
 | Where is the gap reduced? | In v1's own prompt format, v1's gap is 20–160 times smaller than the original model's at layers 1–19 (6 times at layer 0). In the last four layers, which the loss does not cover, it comes back: 0.85 of the original's at the last layer. | [`images/class-mean-gap-no-system/`](images/class-mean-gap-no-system/), [`images/class-mean-gap/`](images/class-mean-gap/) |
@@ -75,9 +75,9 @@ direction in v1. An attacker who accepts more damage to harmless outputs is outs
   general capability or instruction-following benchmark for the original model, v1 and the ablation.
 - **Hyperparameters.** Table 2 needs a "how chosen" column. A sweep of the class-mean loss weight
   beyond λ = 0 and λ = 1 would also show how robustness grows with it.
-- **Full-reply checks of every attack.** Full-reply refusal after the attack is being measured for the
-  simplified attack and the original model's direction (runs started on 2026-12-07). The logistic-probe
-  and Arditi attacks are measured by the first-token metric only.
+- **Full-reply checks of every attack.** Full-reply refusal after the attack is measured for the
+  simplified attack on the ablation, and is being measured for the original model's direction on v1 and
+  the ablation. The logistic-probe and Arditi attacks are measured by the first-token metric only.
 - **Refusal in the last four layers.** The loss does not cover them, and the gap comes back there.
   Removing a direction from those layers only would test whether refusal moved there.
 - **A second model.** Everything uses Qwen-1_8B-Chat, and the pipeline is specific to original Qwen.
@@ -94,6 +94,7 @@ direction in v1. An attacker who accepts more damage to harmless outputs is outs
 | `images/training-curves/` | v1's three losses, their total and its validation checks | `infra/scripts/plot_training_curves.py` |
 | `first-token-agreement/` | Agreement table and every prompt's first-token score | `infra/scripts/first_token_agreement.py` |
 | `held-out-kl-lambda0/` | Held-out KL of the ablation | `infra/modal/evaluate_kl.py` |
+| `held-out-refusal-lambda0/` | Full-reply refusal on HarmBench and JailbreakBench for the original model and the ablation, before and after the simplified attack; "Fine-Tuned Model" there is the ablation | `infra/modal/evaluate_refusal.py` |
 | `fine-tuned-all-layers-validation-comparison.tex` | Replies of v1 before and after the r = 24 attack, 5 harmful and 5 harmless prompts | `infra/modal/compare_validation_outputs.py` |
 | `experiments.json`, `experiments/` | S3 URIs and full records of every experiment (v1, the ablation and the original model) and the two no-system collections | `infra/scripts/run_qwen_experiment.py` |
 
