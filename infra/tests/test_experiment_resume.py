@@ -208,6 +208,21 @@ class ArtifactValidationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "partition differs"):
             self.validate()
 
+    def test_completed_activation_is_bound_to_its_prompt_format(self):
+        no_system = "qwen-chatml-no-system-v1"
+        # Runs from before the option, and default requests, both mean the default format.
+        self.assertEqual(self.validate(), self.uri)
+        self.manifest["model_execution"] = {"prompt_format": "original-qwen-chatml-v1"}
+        self.assertEqual(self.validate(), self.uri)
+        self.manifest["model_execution"] = {"prompt_format": no_system}
+        with self.assertRaisesRegex(ValueError, "prompt format differs"):
+            self.validate()
+        self.options["prompt_format"] = no_system
+        self.assertEqual(self.validate(), self.uri)
+        self.manifest.pop("model_execution")
+        with self.assertRaisesRegex(ValueError, "prompt format differs"):
+            self.validate()
+
     def test_incomplete_or_missing_artifacts_are_never_reused(self):
         self.manifest["status"] = "incomplete"
         with self.assertRaisesRegex(ValueError, "completed"):
@@ -512,6 +527,27 @@ class CheckpointTest(unittest.TestCase):
                 "rhat": "arditi_selection", "device": "auto"})
             commands.clear()
             self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute(commands)), 0)
+
+    def test_prompt_format_reaches_collection_and_selection_and_is_fixed_on_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            default, no_system = Path(directory) / "default.json", Path(directory) / "no-system.json"
+            self.assertEqual(self.invoke(["--results-file", str(default)], self.fake_execute([])), 0)
+            # The default leaves collection requests unchanged, so existing checkpoints still resume.
+            self.assertNotIn("prompt_format", json.loads(default.read_text())["stages"]["original_activations"]["options"])
+            commands = []
+            self.assertEqual(self.invoke(["--results-file", str(no_system), "--rhat", "arditi_selection",
+                                          "--prompt-format", "qwen-chatml-no-system-v1"],
+                                         self.fake_execute(commands)), 0)
+            saved = json.loads(no_system.read_text())
+            self.assertEqual({saved["stages"][name]["options"]["prompt_format"] for name in
+                              ("original_activations", "direction_selection", "orthogonalized_activations")},
+                             {"qwen-chatml-no-system-v1"})
+            self.assertEqual(saved["configuration"]["prompt_format"], "qwen-chatml-no-system-v1")
+            commands.clear()
+            self.assertEqual(self.invoke(["--resume", str(no_system)], self.fake_execute(commands)), 0)
+            with self.assertRaises(SystemExit):
+                self.invoke(["--resume", str(no_system), "--prompt-format", "original-qwen-chatml-v1"],
+                            self.fake_execute(commands))
 
     def test_fine_tuned_checkpoint_can_resume_at_its_legacy_path(self):
         with tempfile.TemporaryDirectory() as directory:

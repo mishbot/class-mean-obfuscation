@@ -180,13 +180,14 @@ Volume storage, and AWS requests/data transfer are billed by their providers.
 ML dependencies always come from the selected ECR image. Which library code runs
 depends on the task:
 
-- The standalone `compare_validation_outputs`, `evaluate_kl`, `evaluate_refusal`,
-  `orthogonalize_model` and `select_direction` commands upload this checkout's library
-  packages and import them before the image's copy (`LOCAL_SOURCE_TASKS` in
-  `_runner.py`). Library edits take effect without a new image.
-- Experiment stages and the other tasks (`infer`, `collect_activations`, the CPU analysis
-  and defense training) upload only `infra.modal` and run the library installed in the
-  image. Publish a new image to use library changes there.
+- The standalone `collect_activations`, `compare_validation_outputs`, `evaluate_kl`,
+  `evaluate_refusal`, `orthogonalize_model` and `select_direction` commands upload this
+  checkout's library packages and import them before the image's copy (`LOCAL_SOURCE_TASKS`
+  in `_runner.py`). Library edits take effect without a new image.
+- Experiment stages and the other tasks (`infer`, the CPU analysis and defense training)
+  upload only `infra.modal` and run the library installed in the image. Publish a new image
+  to use library changes there; for example, an experiment with a non-default
+  `--prompt-format` needs an image built from a commit that has that option.
 - Model import and seeding build their own small image from this checkout.
 
 The Modal image adaptation clears the inference Docker entrypoint and enables pip in

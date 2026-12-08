@@ -341,6 +341,17 @@ class ExtractionTest(unittest.TestCase):
             self.assertEqual(len(set(zip(loaded.harmful, loaded.adversarial))), 4)
             # The only Parquet files on disk are the two input dataset files.
             self.assertEqual(len(list((root / "cache").rglob("*.parquet"))), 2)
+            self.assertEqual(manifest["model_execution"]["prompt_format"], "original-qwen-chatml-v1")
+            bare_uri = collect.collect(s3, **vars(args), prompt_format="qwen-chatml-no-system-v1")
+            bare = json.loads(s3.objects[("activations", bare_uri.split("activations/", 1)[1])])
+            self.assertEqual((bare["model_execution"]["prompt_format"], bare["model_execution"]["system_message"]),
+                             ("qwen-chatml-no-system-v1", None))
+            self.assertEqual(bare["selected_source_row_indices"], manifest["selected_source_row_indices"])
+            self.assertFalse((load_activation_run(s3, bare_uri).activations == loaded.activations).all())
+            with patch("common.activations.download_dataset") as download:
+                with self.assertRaisesRegex(ValueError, "prompt_format"):
+                    collect.collect(s3, **vars(args), prompt_format="unknown")
+                download.assert_not_called()
             uploads = len(s3.uploads)
             args.max_input_tokens = 2
             with patch("common.activations.load_model") as load:

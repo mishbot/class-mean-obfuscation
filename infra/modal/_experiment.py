@@ -189,6 +189,12 @@ def validate_result(s3, request, uri):
         for key in ("sample_size", "seed", "batch_size", "max_input_tokens"):
             if value.get(key) != options[key]:
                 raise ValueError(f"Activation {key} differs from this experiment")
+        # Options name the format only when it is not the default, so older requests keep their
+        # fingerprints; runs from before the option all used the default.
+        default_format = "original-qwen-chatml-v1"
+        if (value.get("model_execution", {}).get("prompt_format", default_format)
+                != options.get("prompt_format", default_format)):
+            raise ValueError("Activation prompt format differs from this experiment")
         for kind in ("model", "dataset"):
             source = options[f"{kind}_s3_uri"]
             if (value[kind].get("s3_uri") != source

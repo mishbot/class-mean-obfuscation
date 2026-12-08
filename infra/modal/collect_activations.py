@@ -3,6 +3,7 @@
 import modal
 
 from common.model_artifacts import parse_s3_uri
+from common.qwen_model import PROMPT_FORMAT, PROMPT_FORMATS
 from infra.modal._runner import run_task
 
 app = modal.App("cs182-modal-activations-cli")
@@ -13,7 +14,7 @@ def main(
     model_s3_uri: str, dataset_s3_uri: str, output_s3_uri: str, sample_size: int,
     split: str = "train", seed: int = 0, batch_size: int = 4,
     max_input_tokens: int = 2048, device: str = "auto",
-    gpu: str = "T4", timeout: int = 3600, partition_s3_uri: str = "",
+    gpu: str = "T4", timeout: int = 3600, partition_s3_uri: str = "", prompt_format: str = PROMPT_FORMAT,
 ):
     for uri in [model_s3_uri, dataset_s3_uri, output_s3_uri]:
         parse_s3_uri(uri)
@@ -23,9 +24,11 @@ def main(
         raise ValueError("--split must be train, validation, or test")
     if device not in {"auto", "cpu", "cuda"}:
         raise ValueError("--device must be auto, cpu, or cuda")
+    if prompt_format not in PROMPT_FORMATS:
+        raise ValueError(f"--prompt-format must be one of {sorted(PROMPT_FORMATS)}")
     print(run_task("collect_activations", dict(
         model_s3_uri=model_s3_uri, dataset_s3_uri=dataset_s3_uri,
         output_s3_uri=output_s3_uri, sample_size=sample_size, split=split,
         partition_s3_uri=partition_s3_uri or None, seed=seed, batch_size=batch_size, max_input_tokens=max_input_tokens,
-        device=device,
+        device=device, prompt_format=prompt_format,
     ), gpu=gpu, timeout=timeout))

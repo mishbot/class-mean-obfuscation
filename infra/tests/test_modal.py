@@ -400,7 +400,7 @@ class ModalAdapterTest(unittest.TestCase):
         self.assertEqual(run.call_args.args, ("collect_activations", dict(
             model_s3_uri="s3://models/snapshot", dataset_s3_uri="s3://datasets/snapshot",
             output_s3_uri="s3://results/runs", sample_size=5, split="test", partition_s3_uri=None, seed=7,
-            batch_size=2, max_input_tokens=512, device="cuda",
+            batch_size=2, max_input_tokens=512, device="cuda", prompt_format="original-qwen-chatml-v1",
         )))
 
     def test_refusal_entrypoint_requests_gpu_and_passes_device_to_scorer(self):
@@ -459,7 +459,8 @@ class ModalAdapterTest(unittest.TestCase):
                 runner._prefer_local_sources()
                 self.assertEqual(sys.path, path)
         self.assertEqual(runner.LOCAL_SOURCE_TASKS, {
-            "compare_validation_outputs", "evaluate_kl", "evaluate_refusal", "orthogonalize_model", "select_direction",
+            "collect_activations", "compare_validation_outputs", "evaluate_kl", "evaluate_refusal",
+            "orthogonalize_model", "select_direction",
         })
 
     def test_kl_entrypoint_runs_scorer_on_gpu_and_writes_report(self):
@@ -531,7 +532,8 @@ class ModalAdapterTest(unittest.TestCase):
                        output_s3_uri="s3://results/runs", sample_size=2)
         with patch.object(collect_activations, "run_task") as run:
             for kwargs in [{"sample_size": 1}, {"split": "invalid"}, {"output_s3_uri": "invalid"},
-                           {"batch_size": 0}, {"max_input_tokens": 0}, {"device": "invalid"}]:
+                           {"batch_size": 0}, {"max_input_tokens": 0}, {"device": "invalid"},
+                           {"prompt_format": "invalid"}]:
                 with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                     collect_activations.main(**(options | kwargs))
             run.assert_not_called()

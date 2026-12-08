@@ -30,7 +30,8 @@ IMAGE_ADAPTER_VERSION = "v4"
 # Standalone tasks that run the caller's checkout of the library rather than the copy installed
 # in the image, so their code can change without an image rebuild. Experiment stages never do.
 LOCAL_SOURCE_TASKS = frozenset({
-    "compare_validation_outputs", "evaluate_kl", "evaluate_refusal", "orthogonalize_model", "select_direction",
+    "collect_activations", "compare_validation_outputs", "evaluate_kl", "evaluate_refusal",
+    "orthogonalize_model", "select_direction",
 })
 # Modal uploads local Python sources here, behind the image's site-packages on sys.path.
 LOCAL_SOURCE_ROOT = "/root"

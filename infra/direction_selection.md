@@ -3,9 +3,9 @@
 The default attack removes the difference of class means at the layer with the best
 out-of-fold midpoint-classifier F1, below a late-layer cutoff
 ([activation analysis](analysis.md)). For a 24-block model that cutoff keeps residual
-indices below 19, which is also where Arditi et al.'s own rule prunes. The defense obfuscates
-residual indices 0–20, so neither rule can reach the four layers the defense leaves free
-(21–24). The selectors below can.
+indices below 19, which is also where Arditi et al.'s own rule prunes. The defense's class-mean
+loss covers residual indices 0–20, so neither rule can reach the four layers the loss leaves
+free (21–24). The selectors below can.
 
 | `--rhat` | Candidates | Choice |
 | --- | --- | --- |
@@ -72,7 +72,8 @@ edited weights and against Arditi et al.'s hook placement.
   inputs the defense was optimized on and the attack is judged on.
   `--prompt-format qwen-chatml-no-system-v1` reproduces the reference's template and the
   format the legacy v1 checkpoint was trained with; for v1, run a standalone selection with
-  it as a control. The end-of-instruction tokens are the same in both.
+  it as a control. `run_qwen_experiment.py --prompt-format` sets the format of collection and
+  selection together. The end-of-instruction tokens are the same in both.
 - Only plain instructions: adversarial (jailbreak) rows are excluded, as the reference and the
   analysis selectors' `non_adversarial` group do. With the default corpus every row is plain.
 - An extra candidate at `r = L` (the input of the final norm), which the reference never

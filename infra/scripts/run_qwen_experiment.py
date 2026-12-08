@@ -28,6 +28,7 @@ from infra.modal._experiment import STAGES, atomic_save
 from attack.analysis_directions import DEFAULT_RHAT, RHAT_CHOICES
 from attack.direction_selection import SELECTION_SELECTORS
 from common.model_artifacts import parse_s3_uri
+from common.qwen_model import PROMPT_FORMAT, PROMPT_FORMATS
 from common.report_paths import (
     FINE_TUNED,
     LEGACY_FINE_TUNED,
@@ -41,7 +42,7 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 CONFIGURATION_KEYS = ("dataset", "sample_size", "seed", "batch_size", "max_input_tokens", "folds",
                       "include_adversarial", "project", "region", "modal_profile",
                       "partition_s3_uri", "seed_model", "partition_dataset", "model_s3_uri", "rhat",
-                      "direction_analysis_s3_uri")
+                      "direction_analysis_s3_uri", "prompt_format")
 
 
 def restore_configuration(parser, args):
@@ -67,6 +68,8 @@ def restore_configuration(parser, args):
             saved.setdefault("rhat", DEFAULT_RHAT)
             # ... and took their direction from their own analysis.
             saved.setdefault("direction_analysis_s3_uri", None)
+            # ... and the default prompt format.
+            saved.setdefault("prompt_format", PROMPT_FORMAT)
         if state.get("schema_version") == 2 and (not isinstance(saved, dict)
                 or any(key not in saved for key in CONFIGURATION_KEYS)):
             raise ValueError("Checkpoint is missing its saved configuration")
@@ -142,6 +145,10 @@ def main():
                              "midpoint-F1 layer below its late-layer cutoff; "
                              "diff_of_means_max_f1_all_layers drops the cutoff; arditi_selection and "
                              "arditi_selection_all_layers add a direction_selection stage)")
+    parser.add_argument("--prompt-format", choices=sorted(PROMPT_FORMATS), default=PROMPT_FORMAT,
+                        help="Chat template for collection and direction selection (default: %(default)s); "
+                             "qwen-chatml-no-system-v1 is the legacy v1 model's training format. A "
+                             "non-default format needs a runtime image built with this option")
     parser.add_argument("--project", default=os.environ.get("CS182_PROJECT", "cs182-cddr"))
     parser.add_argument("--region", default=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1")
     parser.add_argument("--modal-profile", help="Modal profile; otherwise use the existing Modal configuration")
@@ -364,11 +371,14 @@ def main():
 
         def collect(model, label):
             print(f"\n=== Collect {label} activations ===", flush=True)
-            return stage(f"{label}_activations", "collect_activations",
-                         dict(model_s3_uri=model, dataset_s3_uri=env["DATASET_URI"],
-                              output_s3_uri=env["OUTPUT_URI"], split="train", sample_size=args.sample_size,
-                              seed=args.seed, batch_size=args.batch_size, max_input_tokens=args.max_input_tokens,
-                              partition_s3_uri=args.partition_s3_uri, device="auto"),
+            options = dict(model_s3_uri=model, dataset_s3_uri=env["DATASET_URI"],
+                           output_s3_uri=env["OUTPUT_URI"], split="train", sample_size=args.sample_size,
+                           seed=args.seed, batch_size=args.batch_size, max_input_tokens=args.max_input_tokens,
+                           partition_s3_uri=args.partition_s3_uri, device="auto")
+            if args.prompt_format != PROMPT_FORMAT:
+                # Only a non-default format is named, so default requests keep their fingerprints.
+                options["prompt_format"] = args.prompt_format
+            return stage(f"{label}_activations", "collect_activations", options,
                          f"{env['OUTPUT_URI']}/{label}/manifest.json", "/manifest.json")
 
         def analyze(activations, label):
@@ -389,7 +399,7 @@ def main():
                                 output_s3_uri=env["ANALYSIS_URI"], partition_s3_uri=args.partition_s3_uri,
                                 sample_size=args.sample_size, validation_sample_size=64, seed=args.seed,
                                 batch_size=32, max_input_tokens=args.max_input_tokens,
-                                include_final_residual=True, prompt_format="original-qwen-chatml-v1",
+                                include_final_residual=True, prompt_format=args.prompt_format,
                                 device="auto"),
                            f"{env['ANALYSIS_URI']}/selections/MODEL/SELECTION/manifest.json", "/manifest.json")
             source = dict(selection_s3_uri=chosen)

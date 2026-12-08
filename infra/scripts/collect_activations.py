@@ -7,6 +7,7 @@ import sys
 
 from common.activations import collect
 from common.model_artifacts import parse_s3_uri
+from common.qwen_model import PROMPT_FORMAT, PROMPT_FORMATS
 
 
 def main():
@@ -21,6 +22,8 @@ def main():
     parser.add_argument("--max-input-tokens", type=int, default=2048)
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--cache-dir", default="/cache")
+    parser.add_argument("--prompt-format", choices=sorted(PROMPT_FORMATS), default=PROMPT_FORMAT,
+                        help="Chat template; qwen-chatml-no-system-v1 is the legacy v1 model's training format")
     args = parser.parse_args()
     if args.sample_size < 4 or args.batch_size < 1 or args.max_input_tokens < 1:
         parser.error("--sample-size must be >= 4; --batch-size and --max-input-tokens must be positive")

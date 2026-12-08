@@ -35,6 +35,7 @@ from .dataset_partition import load_partition, partition_uri
 from .model_artifacts import MANIFEST, download_model, parse_s3_uri, sha256
 from .qwen_model import (
     PROMPT_FORMAT,
+    PROMPT_FORMATS,
     SYSTEM_MESSAGE,
     backbone,
     decoder_blocks,
@@ -409,6 +410,7 @@ def collect(
     max_input_tokens: int = 2048,
     device: Device = "auto",
     cache_dir: PathInput = "/cache",
+    prompt_format: str = PROMPT_FORMAT,
 ) -> str:
     """Collect a balanced sample and return its S3 completion manifest URI."""
     if sample_size < 4 or batch_size < 1 or max_input_tokens < 1:
@@ -419,6 +421,8 @@ def collect(
         raise ValueError("split must be train, validation, or test")
     if device not in {"auto", "cpu", "cuda"}:
         raise ValueError("device must be auto, cpu, or cuda")
+    if prompt_format not in PROMPT_FORMATS:
+        raise ValueError(f"prompt_format must be one of {sorted(PROMPT_FORMATS)}")
     for uri in [model_s3_uri, dataset_s3_uri, output_s3_uri]:
         parse_s3_uri(uri)
     import torch
@@ -441,7 +445,10 @@ def collect(
         raise ValueError(
             "The tokenizer does not match the paper's Qwen Chat refusal IDs (40, 2121)."
         )
-    prepared = prepare_inputs(tokenizer, selected, max_input_tokens, config.max_position_embeddings)
+    system = PROMPT_FORMATS[prompt_format]
+    prepared = prepare_inputs(
+        tokenizer, selected, max_input_tokens, config.max_position_embeddings, system=system
+    )
     model = load_model(model_dir, device, config=config)
     model_manifest = json.loads((model_dir / MANIFEST).read_text())
     labels: tuple[HarmLabel, HarmLabel] = ("harmful", "unharmful")
@@ -471,8 +478,8 @@ def collect(
         "activation_semantics": ACTIVATION_SEMANTICS,
         "model_execution": {
             "architecture": "qwen",
-            "prompt_format": PROMPT_FORMAT,
-            "system_message": SYSTEM_MESSAGE,
+            "prompt_format": prompt_format,
+            "system_message": system,
             "use_flash_attn": False,
             "use_cache_quantization": False,
         },
