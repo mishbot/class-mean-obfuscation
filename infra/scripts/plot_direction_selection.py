@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Heatmaps of a direction selection's candidate scores: bypass, induce and KL.
 
-Candidates removed by Arditi et al.'s KL, induce or zero-direction filters are blank. The band
-of residual indices the defense obfuscates is shaded, the faithful rule's layer-pruning
-boundary is a dashed line, and each rule's chosen candidate is marked.
+Candidates removed by Arditi et al.'s KL, induce or zero-direction filters are blank; with
+--show-filtered they keep their scores and are crossed out. The band of residual indices in the
+defense's class-mean loss is shaded, the faithful rule's layer-pruning boundary is a dashed line,
+and each rule's chosen candidate is marked.
 
 Example:
   uv run --locked --extra analysis python infra/scripts/plot_direction_selection.py \\
@@ -44,8 +45,8 @@ def read_selection(s3, uri):
     return summary, arrays
 
 
-def selection_figure(summary, arrays, title, *, defended_through):
-    """One row per metric; filtered candidates masked, rules' choices marked."""
+def selection_figure(summary, arrays, title, *, defended_through, show_filtered=False):
+    """One row per metric; filtered candidates masked (or, with show_filtered, crossed out), choices marked."""
     import numpy as np
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
@@ -64,11 +65,18 @@ def selection_figure(summary, arrays, title, *, defended_through):
     figure = make_subplots(rows=len(METRICS), cols=1, subplot_titles=[label for _, label in METRICS],
                            vertical_spacing=0.09)
     prune = int(num_layers * (1 - ARDITI.prune_layer_fraction))
+    filtered_y, filtered_x = np.nonzero(masked)
     for row, (name, _) in enumerate(METRICS, start=1):
-        values = np.where(masked, np.nan, arrays[name])
+        values = np.asarray(arrays[name], dtype=float) if show_filtered else np.where(masked, np.nan, arrays[name])
         figure.add_trace(go.Heatmap(z=values, x=residuals, y=[str(p) for p in positions], colorscale="Viridis",
                                     colorbar={"len": 0.27, "y": 1 - (row - 0.5) / len(METRICS)},
                                     hovertemplate="r=%{x}, p=%{y}: %{z:.3f}<extra></extra>"), row=row, col=1)
+        if show_filtered and filtered_x.size:
+            # A cross on every candidate the KL, induce or zero-direction filter removes.
+            figure.add_trace(go.Scatter(x=[residuals[j] for j in filtered_x], y=[str(positions[i]) for i in filtered_y],
+                                        mode="markers", marker={"symbol": "x-thin", "size": 9, "color": "#6b7280",
+                                                                "line": {"width": 1.5, "color": "#6b7280"}},
+                                        name="filtered out", showlegend=row == 1, hoverinfo="skip"), row=row, col=1)
         figure.add_vrect(x0=-0.5, x1=defended_through + 0.5, fillcolor="#9ca3af", opacity=0.15, line_width=0,
                          row=row, col=1)
         figure.add_vline(x=prune - 0.5, line_dash="dash", line_color="#111827", row=row, col=1)
@@ -91,6 +99,8 @@ def main():
     parser.add_argument("selections", nargs="+", help="Selection manifest URIs (or their directories)")
     parser.add_argument("--label", action="append", default=[], help="Title for each selection, in order")
     parser.add_argument("--output-dir", type=Path, default=Path("reports/selections"))
+    parser.add_argument("--show-filtered", action="store_true",
+                        help="Plot every candidate's scores and cross out the filtered ones instead of hiding them")
     args = parser.parse_args()
     if args.label and len(args.label) != len(args.selections):
         parser.error("Pass one --label per selection, or none")
@@ -105,7 +115,8 @@ def main():
             summary, arrays = read_selection(s3, uri)
             title = args.label[index] if args.label else summary["model"]["s3_uri"].rsplit("/", 1)[-1]
             defended_through = summary["num_layers"] - DEFAULTS["k"]
-            figure = selection_figure(summary, arrays, title, defended_through=defended_through)
+            figure = selection_figure(summary, arrays, title, defended_through=defended_through,
+                                      show_filtered=args.show_filtered)
             stem = f"selection-{uri.rstrip('/').removesuffix('/manifest.json').rsplit('/', 1)[-1]}"
             (args.output_dir / f"{stem}.html").write_text(figure.to_html(include_plotlyjs=True), encoding="utf-8")
             (args.output_dir / f"{stem}.json").write_text(json.dumps(summary["rules"], indent=2), encoding="utf-8")

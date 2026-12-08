@@ -212,10 +212,12 @@ obfuscation loss (Eq. 5) for one layer at the last prompt token:
 `||mu_harmful - mu_harmless||^2` divided by the mean `||h||^2`, with harmful and harmless
 rows weighted equally as in the defense's balanced training batches. It is null when every
 activation is zero. The defense averages this term over the 5 end-of-instruction tokens
-and its own training template; the legacy v1 model was trained without a system prompt,
-while collection uses the prompt format recorded in
-`evaluation.class_mean_gap.prompt_format`. Compare gaps across analyses, not with the
-training-time `gap_val` or `L_obf` logs. The report plots
+and its own training template. The legacy v1 model was trained without a system prompt,
+while collection adds the system message unless it is given
+`--prompt-format qwen-chatml-no-system-v1` (`collect_activations.py`, the Modal collection
+entry point, or `run_qwen_experiment.py`). Measure v1's gap in that format. The format is
+recorded in `evaluation.class_mean_gap.prompt_format`. Compare gaps across analyses, not with
+the training-time `gap_val` or `L_obf` logs. The report plots
 it next to the RMS activation norm, so a gap that shrinks only because activations grew
 is visible. A small gap with a high out-of-fold logistic F1 means the classes remain
 linearly separable even though their means nearly coincide.
@@ -233,7 +235,36 @@ Each experiment is one series. Experiments of the same model need `--label`, one
 experiment, in order.
 
 It writes PNG, HTML and CSV files to `report_v1/images/class-mean-gap/`, shading the
-layers the defense obfuscates. `--stage orthogonalized` uses the post-attack runs.
+layers the defense's class-mean loss covers. `--stage orthogonalized` uses the post-attack runs.
+
+To compare the models' activations at one layer and in one projection (Figure 3), pass the
+original model's experiment first: both directions are fitted on its pre-attack activations,
+every panel is centered at its own class-mean midpoint, and all panels share their axes.
+`--basis own` fits each panel separately instead. Layers are analysis layers (zero-based block
+outputs, residual index layer + 1):
+
+```bash
+uv run --locked --extra analysis python infra/scripts/plot_shared_projection.py \
+  reports/activations/original-experiment-ID.json reports/activations/fine-tuned-experiment-ID.json \
+  --layer 10
+```
+
+The defender's training curves (the three losses and their total, the warmup and lambda ramp,
+and v1's validation gap and refusal rates) come from its `metrics.jsonl`:
+
+```bash
+uv run --locked --extra analysis python infra/scripts/plot_training_curves.py \
+  report_v1/v1-training/metrics.jsonl
+```
+
+To check the first-token refusal metric against full replies, score a held-out refusal
+evaluation's prompts and models with it (one forward pass per prompt, CPU or CUDA):
+
+```bash
+uv run --locked --extra runtime python infra/scripts/first_token_agreement.py report_v1/held-out-refusal
+```
+
+These three write to `report_v2/`.
 
 Decoder layers and original Parquet indices are zero-based. Excluded groups have
 no per-group arrays; top-level input metadata still describes the source run.

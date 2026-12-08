@@ -348,6 +348,14 @@ class AttackVariantReportTest(unittest.TestCase):
         bypass = np.asarray(heatmaps[0].z, dtype=float)
         self.assertEqual(int(np.isfinite(bypass).sum()), 2)  # (-1, 14) fails the KL filter
         self.assertEqual({(trace.x[0], trace.y[0]) for trace in markers}, {(15, "-2"), (24, "-1")})
+        shown = plot.selection_figure(summary, arrays, "Fine-tuned", defended_through=20, show_filtered=True)
+        heatmaps = [trace for trace in shown.data if trace.type == "heatmap"]
+        crosses = [trace for trace in shown.data if trace.name == "filtered out"]
+        self.assertEqual(int(np.isfinite(np.asarray(heatmaps[0].z, dtype=float)).sum()),
+                         int(np.isfinite(arrays["bypass"]).sum()))
+        self.assertEqual(len(crosses), 3)
+        self.assertIn((14, "-1"), set(zip(crosses[0].x, crosses[0].y)))
+        self.assertNotIn((15, "-2"), set(zip(crosses[0].x, crosses[0].y)))
 
 
 @unittest.skipUnless(AVAILABLE, "Install the runtime and analysis extras")
