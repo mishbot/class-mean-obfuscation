@@ -1,4 +1,4 @@
-"""Modal entry points for the CS 182 project.
+"""Modal entry points for the project.
 
 Setup on your machine, once:
     pip install modal

@@ -1,11 +1,23 @@
 # Can class-mean obfuscation protect refusal against a targeted weight edit?
 
-CS 182/282 final project, Fall 2026.
-
 For the integrated S3-based pipeline, see
 [training and streamed statistics](infra/modal/README.md#defender-training-and-statistics).
 
 Arditi et al. remove refusal from chat models by ablating one direction: the difference between mean activations on harmful and harmless prompts. We fine-tune Qwen-1.8B-Chat so those two means nearly coincide in the layers the attack reads, then re-run the same weight edit and measure how much harmful compliance rises. Only the means are pulled together: a linear probe still separates the two classes.
+
+## Reproduce the paper
+
+On a Linux machine with an NVIDIA GPU and [uv](https://docs.astral.sh/uv/):
+
+```bash
+reproduce/run_all.sh
+```
+
+This rebuilds the prompt splits from pinned public sources, fine-tunes the model, runs the attack on
+the original and fine-tuned models, and writes Table 1 with confidence intervals and runtimes to
+`reproduce/out/table1.md`. No project cloud accounts are needed. See
+[reproduce/README.md](reproduce/README.md) for the steps, the expected results and a Modal option
+for machines without a GPU.
 
 ## Layout
 
@@ -17,6 +29,7 @@ evaluation/     held-out refusal benchmarks, scoring and report; paired validati
 provisioning/   model and dataset seeding, Modal checkpoint import, image builds, environment discovery
 infra/          Modal entry points, CLI scripts, tests, Terraform, CodeBuild and the runtime Dockerfile
 legacy/v1/      the original pipeline that trained the paper's fine-tuned model (v1)
+reproduce/      one-machine reproduction of Table 1 for reviewers (no cloud accounts)
 report_v1/      paper sections and generated report artifacts
 reviews/        peer-review summary and task allocation
 ```
@@ -46,12 +59,16 @@ Data splits are written once to `/runs/data` on the `cs182-runs` Volume and reus
 
 ## Team
 
-| Role | Owner |
-|---|---|
-| Defender fine-tuning | Luc Rathbun, Mihail Dimitrov |
-| Attack replication | Peter Van Donovan, Yahu Cong |
-| Model and synthesis | unassigned |
-| Evaluation | unassigned |
+Assigned from the git history of `main`, up to 2026-12-07.
+
+| Area | Owner | Work in the repository |
+|---|---|---|
+| Defender fine-tuning | Mihail Dimitrov | v1 training pipeline and its Modal runs, the λ = 0 control |
+| Attack replication | Peter Van Donovan | activation collection and analysis, weight orthogonalization, experiment wrapper |
+| Attack variants | Mihail Dimitrov | Arditi et al.'s direction selection, all-layers, probe and transferred attacks, class-mean gap |
+| Evaluation | Peter Van Donovan, Luc Rathbun | held-out refusal (Peter), held-out KL (Luc) |
+| Infrastructure | Peter Van Donovan | AWS (OpenTofu, CodeBuild), Modal, dev server |
+| Report and reviews | Peter Van Donovan, Yahu Cong | v1 methods, results and discussion (Peter); peer-review summary and report folders (Yahu) |
 
 ## References
 

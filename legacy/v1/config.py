@@ -1,4 +1,4 @@
-"""Global parameters for the CS 182 project.
+"""Global parameters for the project.
 
 common/, defense/ and modal_app.py import from here.
 """

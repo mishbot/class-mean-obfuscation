@@ -1,0 +1,14 @@
+# Training environment for reproduce/train_v1.py (Python 3.11).
+# The versions in legacy/v1/requirements.txt, which trained the paper's v1 model, without the
+# packages that only downloaded models and data there (modelscope, datasets, pyarrow, ipykernel):
+# the reproduction downloads pinned files itself.
+torch==2.2.2
+transformers==4.32.0
+accelerate==0.22.0
+peft==0.5.0
+numpy<2
+transformers_stream_generator==0.0.4
+tiktoken
+einops
+scipy
+scikit-learn

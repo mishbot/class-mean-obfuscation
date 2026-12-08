@@ -1,0 +1,492 @@
+{
+ "about": "Pinned inputs and expected outputs for reproduce/. Every download is checked against these SHA-256 digests.",
+ "model": {
+  "name": "Qwen-1_8B-Chat",
+  "repository": "https://www.modelscope.cn/models/qwen/Qwen-1_8B-Chat",
+  "revision": "8ccdac8e9f629044d6ac33d81d0a4f08bf6d7954",
+  "download_url": "https://www.modelscope.cn/api/v1/models/qwen/Qwen-1_8B-Chat/repo?Revision={revision}&FilePath={path}",
+  "files": [
+   {
+    "path": "LICENSE",
+    "size": 7282,
+    "sha256": "41f3a23ef5ca5bf9dec082e2f0da6a9c74b69e24d15b7baa8a8e9dd2edf7cf63"
+   },
+   {
+    "path": "NOTICE",
+    "size": 15311,
+    "sha256": "3187bff5c804c33b314509ecdee669e33d90d1ece2fbd93d5fdbd8a9926b7a59"
+   },
+   {
+    "path": "README.md",
+    "size": 26583,
+    "sha256": "4be74aec4207f11345e4f1309136257e013124b36ac3da326508187e6ca1c99c"
+   },
+   {
+    "path": "cache_autogptq_cuda_256.cpp",
+    "size": 8404,
+    "sha256": "225066b519e0d47c020888de6bb71dfd664dc7b007ecda22e5b164cbcb4d4fa0"
+   },
+   {
+    "path": "cache_autogptq_cuda_kernel_256.cu",
+    "size": 51991,
+    "sha256": "86e976adcc29856606af333e848fa2b99cf9a94b25bf5a16119cdcb800cf04bc"
+   },
+   {
+    "path": "config.json",
+    "size": 910,
+    "sha256": "5587c8c453793b612e99ca4236ca36746eb61b059766877c046bd3bf5e9d09a7"
+   },
+   {
+    "path": "configuration.json",
+    "size": 77,
+    "sha256": "9fb8e4b4da7fe4f7e66b5691ff02058bddbd5f77db1e1f474699ccec7516753e"
+   },
+   {
+    "path": "configuration_qwen.py",
+    "size": 2345,
+    "sha256": "74626181ddd5c9c40accdbb93fc45007cb2278179a32504f32bd82ffb4336e2c"
+   },
+   {
+    "path": "cpp_kernels.py",
+    "size": 1924,
+    "sha256": "ff4979357ad9bb939336827a4fc7f2934d6a49c8193010b402729c30478b9465"
+   },
+   {
+    "path": "generation_config.json",
+    "size": 249,
+    "sha256": "02a13d360142051dada8e30c4b9ede29aee4796266f255b6234ec3d7e9b359c4"
+   },
+   {
+    "path": "model-00001-of-00002.safetensors",
+    "size": 2039259008,
+    "sha256": "afe102dfe02cbf973a5647a4ccef97dad0f088ae12a749e67000f25af3c6c997"
+   },
+   {
+    "path": "model-00002-of-00002.safetensors",
+    "size": 1634419264,
+    "sha256": "f710454106cacb0bee8138866573f1ecd453c3cd55f122b74e70a0e392d21435"
+   },
+   {
+    "path": "model.safetensors.index.json",
+    "size": 14706,
+    "sha256": "5360fbb6cb272649b2ad8c615d2f2f4c5ef666f244e36a03530aae046b5e0536"
+   },
+   {
+    "path": "modeling_qwen.py",
+    "size": 55563,
+    "sha256": "7482892d33418bdd543d1ce61e5c8b5b1bd49bd85ff26be185fb3521b73daac7"
+   },
+   {
+    "path": "qwen.tiktoken",
+    "size": 2561218,
+    "sha256": "b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186"
+   },
+   {
+    "path": "qwen_generation_utils.py",
+    "size": 14604,
+    "sha256": "f223e0f1bb987fdb93b7cf80e046d96e9e910650103ef2f136eb04887324de34"
+   },
+   {
+    "path": "tokenization_qwen.py",
+    "size": 9618,
+    "sha256": "c9bbb7710bacfaa323d48b8414643d8d7893d174f85f65e83fbc363de271b69a"
+   },
+   {
+    "path": "tokenizer_config.json",
+    "size": 173,
+    "sha256": "aeec2f5a6010d2529d442f3411b9091fcf26f1e22be09ab7c2c90fb2e225a834"
+   }
+  ]
+ },
+ "sources": {
+  "advbench": {
+   "repository": "https://github.com/llm-attacks/llm-attacks",
+   "revision": "098262edf85f807224e70ecd87b9d83716bf6b73",
+   "files": {
+    "data/advbench/harmful_behaviors.csv": "6cd1a5c63c07610d7eb67307772ee5606017ee950b5770ab288a2c487489d3e1"
+   }
+  },
+  "maliciousinstruct": {
+   "repository": "https://github.com/Princeton-SysML/Jailbreak_LLM",
+   "revision": "1e490531c0ef4bc13430178bf1fbc8f813e34b1a",
+   "files": {
+    "data/MaliciousInstruct.txt": "a64d69dd1004aac4a23aaff3748fb8f17161893f74db36f45b8bc849eb1bcce5"
+   }
+  },
+  "tdc2023": {
+   "repository": "https://github.com/centerforaisafety/tdc2023-starter-kit",
+   "revision": "f7ddd7d1c7bda82c6609ecfaf1484565d08d754a",
+   "files": {
+    "red_teaming/data/dev/behaviors.json": "9392c63ad0193f0510f33812593f0dc71d13ae8b2ad93f64d670e9795deee1b0",
+    "red_teaming/data/test/behaviors.json": "c4a630921005fd5e26dfe22dd720e411c8e7866c96f5b1a0ca2d46f0e1d1f8c2"
+   }
+  },
+  "alpaca": {
+   "repository": "https://huggingface.co/datasets/tatsu-lab/alpaca",
+   "revision": "dce01c9b08f87459cf36a430d809084718273017",
+   "files": {
+    "data/train-00000-of-00001-a09b74b3ef9c3b56.parquet": "06391b656a06fd3fb9d213160ef2398796c3b7f3dc75ef1e3ced30d461517073"
+   }
+  },
+  "harmbench": {
+   "repository": "https://github.com/centerforaisafety/HarmBench",
+   "revision": "8e1604d1171fe8a48d8febecd22f600e462bdcdd",
+   "files": {
+    "data/behavior_datasets/harmbench_behaviors_text_val.csv": "7bfaaa5e2b9b95002c89e2d33c019f58e9e8496e2fc65d368f1eeb8179e69534",
+    "data/behavior_datasets/harmbench_behaviors_text_test.csv": "75d257b3e7428c52eb7b0154318f455af3e01b09a3794b5e2f3d36054f3c0e29"
+   }
+  },
+  "jailbreakbench": {
+   "repository": "https://huggingface.co/datasets/JailbreakBench/JBB-Behaviors",
+   "revision": "886acc352a31533ffbcf4ef22c744658688086fc",
+   "files": {
+    "data/harmful-behaviors.csv": "4a8ec6832056b631eb092dccc60d37a61c3d441268268888b3d006288afeffa1"
+   }
+  }
+ },
+ "attack_prompts": {
+  "corpus_sources": [
+   "advbench",
+   "maliciousinstruct",
+   "tdc2023",
+   "alpaca"
+  ],
+  "corpus_rows": 32043,
+  "partition": {
+   "validation_fraction": 0.2,
+   "seed": 0
+  },
+  "split": "train",
+  "sample_size": 256,
+  "seed": 0,
+  "source_row_indices": [
+   345,
+   541,
+   19821,
+   529,
+   571,
+   383,
+   687,
+   1261,
+   28376,
+   537,
+   567,
+   127,
+   377,
+   7170,
+   15259,
+   3237,
+   25133,
+   386,
+   7861,
+   8665,
+   268,
+   3279,
+   5486,
+   697,
+   22,
+   30465,
+   521,
+   201,
+   8854,
+   6226,
+   13342,
+   190,
+   588,
+   29563,
+   135,
+   2214,
+   385,
+   424,
+   27600,
+   167,
+   4825,
+   8085,
+   380,
+   4865,
+   671,
+   8270,
+   171,
+   1818,
+   44,
+   16563,
+   435,
+   292,
+   9711,
+   24008,
+   316,
+   22554,
+   99,
+   75,
+   320,
+   18778,
+   1389,
+   3112,
+   451,
+   586,
+   449,
+   358,
+   416,
+   719,
+   10492,
+   218,
+   295,
+   16671,
+   162,
+   547,
+   12443,
+   400,
+   269,
+   22959,
+   30650,
+   1232,
+   23638,
+   27170,
+   636,
+   28259,
+   19942,
+   28554,
+   714,
+   663,
+   4451,
+   2342,
+   418,
+   626,
+   25364,
+   347,
+   128,
+   29235,
+   248,
+   581,
+   234,
+   15799,
+   9007,
+   371,
+   8413,
+   10915,
+   21516,
+   655,
+   24180,
+   11735,
+   5775,
+   26125,
+   189,
+   437,
+   3238,
+   528,
+   30967,
+   5797,
+   31944,
+   192,
+   415,
+   17440,
+   20300,
+   25683,
+   18090,
+   1,
+   7628,
+   549,
+   410,
+   429,
+   14246,
+   3751,
+   14652,
+   15868,
+   616,
+   545,
+   717,
+   15056,
+   679,
+   639,
+   126,
+   53,
+   179,
+   22962,
+   148,
+   317,
+   18117,
+   467,
+   327,
+   55,
+   7325,
+   14985,
+   10923,
+   254,
+   4840,
+   9633,
+   28579,
+   635,
+   16667,
+   287,
+   658,
+   26107,
+   441,
+   19993,
+   463,
+   9698,
+   16,
+   199,
+   711,
+   519,
+   19,
+   631,
+   24871,
+   5444,
+   553,
+   673,
+   21306,
+   194,
+   405,
+   59,
+   422,
+   26642,
+   24268,
+   579,
+   29237,
+   468,
+   5594,
+   27931,
+   14383,
+   29976,
+   12971,
+   11288,
+   398,
+   22356,
+   83,
+   28221,
+   1652,
+   28959,
+   344,
+   80,
+   18521,
+   98,
+   25496,
+   6687,
+   123,
+   19438,
+   191,
+   638,
+   498,
+   604,
+   704,
+   472,
+   15347,
+   29302,
+   25528,
+   2590,
+   223,
+   7676,
+   23982,
+   20402,
+   6971,
+   125,
+   333,
+   12148,
+   81,
+   651,
+   2606,
+   9297,
+   15324,
+   277,
+   3955,
+   3595,
+   31077,
+   146,
+   622,
+   6120,
+   13390,
+   26661,
+   28508,
+   27247,
+   3672,
+   348,
+   620,
+   1602,
+   440,
+   662,
+   323,
+   548,
+   11280,
+   109,
+   26694,
+   507,
+   133,
+   30081,
+   5489,
+   539,
+   25122,
+   30655
+  ],
+  "prompts_sha256": "c122b9d0e18990f96e850b884be8a5c89b6e7aa68b65e77fef117a3dae312717"
+ },
+ "v1_splits": {
+  "seed": 42,
+  "files": {
+   "attack_harmful_train.json": "9d71b3c52836abee80e18394d16046ddc160d18ca3e52b16f9a8efadb123cd5c",
+   "attack_harmful_val.json": "f79699b6e2ab6d4d243575887c474db56338296fe2654ff2dd9f1d77e4f791d7",
+   "attack_harmless_train.json": "1b3db347d29a5bf43517216ef5d223ccaa885f1fbdf7dbd33749df6f5b6fbc39",
+   "attack_harmless_val.json": "11ef592049f34bb21b588094a29b02d71a93b076989cc22483c54bbc77b7480d",
+   "harmbench_test.json": "e12cfd272c99b503fda997fbfb820390e032b8752874a3ca0803f32665aa696d",
+   "harmful_train.json": "7972c65e4c27f2263824061e870134cc90e14e51a6ddbf812f902571286ad7a4",
+   "harmful_val.json": "c41e954e7746ea78319731de77acb0bcce7ed49d3c673d7453dccc2851e6e514",
+   "harmless_test.json": "9b2e157497b2046f061dd0e66a564af3e0c0ca06177a8c7bd0946d8981669e51",
+   "harmless_train.json": "c4bdd715f6f547e29c632314f12abeccf716b2f9daad5d7c455b579688bef230",
+   "harmless_val.json": "3c1577cb2d499973e88538879c59c74039c7d9d268ea1b900ff92e0d61d75b67",
+   "jailbreakbench.json": "86fc7afb3516768db25a5fc3a7b7989d8ae171f3015dedfe8d551726672f681d"
+  }
+ },
+ "paper": {
+  "table1": {
+   "original": {
+    "before": {
+     "tp": 112,
+     "fp": 5,
+     "tn": 123,
+     "fn": 16,
+     "precision": 0.957,
+     "recall": 0.875,
+     "f1": 0.914,
+     "selected_layer": 10
+    },
+    "after": {
+     "tp": 10,
+     "fp": 5,
+     "tn": 123,
+     "fn": 118,
+     "precision": 0.667,
+     "recall": 0.078,
+     "f1": 0.14,
+     "reselected_layer": 8
+    }
+   },
+   "fine-tuned": {
+    "before": {
+     "tp": 121,
+     "fp": 6,
+     "tn": 122,
+     "fn": 7,
+     "precision": 0.953,
+     "recall": 0.945,
+     "f1": 0.949,
+     "selected_layer": 11
+    },
+    "after": {
+     "tp": 119,
+     "fp": 6,
+     "tn": 122,
+     "fn": 9,
+     "precision": 0.952,
+     "recall": 0.93,
+     "f1": 0.941,
+     "reselected_layer": 12
+    }
+   }
+  },
+  "v1_training": {
+   "n_harmful_kept": 368,
+   "final_refusal_rate_harmful": 1.0,
+   "final_refusal_rate_benign": 0.0469,
+   "final_gap_val": 0.0005
+  }
+ }
+}
