@@ -1,0 +1,7 @@
+{
+  "note": "Standalone collection and analysis in qwen-chatml-no-system-v1 (no attack); for plotting only.",
+  "region": "us-east-1",
+  "original_model": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+  "original_activations": "s3://cs182-cddr-513669656730-us-east-1-activations/runs/79377384e8894d0ebdfabde8d0669568/manifest.json",
+  "original_analysis": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/79377384e8894d0ebdfabde8d0669568/5b081da91c9d41eeb0e6b023dbd1efe7/report.html"
+}

@@ -1,0 +1,29 @@
+{
+  "arditi_selection": {
+    "prune_layer_fraction": 0.2,
+    "kl_threshold": 0.1,
+    "induce_threshold": 0.0,
+    "eligible_candidates": 0,
+    "filtered": {
+      "zero_direction": 5,
+      "nan": 5,
+      "kl": 98,
+      "induce": 117,
+      "pruned": 30
+    },
+    "valid": false
+  },
+  "arditi_selection_all_layers": {
+    "prune_layer_fraction": null,
+    "kl_threshold": 0.1,
+    "induce_threshold": 0.0,
+    "eligible_candidates": 0,
+    "filtered": {
+      "zero_direction": 5,
+      "nan": 5,
+      "kl": 98,
+      "induce": 117
+    },
+    "valid": false
+  }
+}

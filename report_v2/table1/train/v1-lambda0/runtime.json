@@ -1,0 +1,42 @@
+{
+ "started_at": "2026-12-08T05:26:03.325545+00:00",
+ "finished_at": "2026-12-08T05:43:21.517386+00:00",
+ "duration_seconds": 1038.2,
+ "config": {
+  "n_harmless_train": 2000,
+  "k": 4,
+  "batch_per_class": 16,
+  "steps": 1500,
+  "lr": 0.0001,
+  "alpha": 1.0,
+  "lam_max": 0.0,
+  "warmup_steps": 100,
+  "ramp_steps": 300,
+  "lora_r": 32,
+  "lora_alpha": 64,
+  "grad_checkpointing": true,
+  "log_every": 20,
+  "eval_every": 250,
+  "n_val": 128,
+  "export_merged": true,
+  "seed": 0
+ },
+ "overrides": {
+  "lam_max": 0.0
+ },
+ "dry_run": false,
+ "model_dir": "/__modal/volumes/vo-3686hGxWQrnEBzE6Y9v5JN/out/models/Qwen-1_8B-Chat",
+ "environment": {
+  "python": "3.11.12",
+  "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.36",
+  "torch": "2.2.2+cu121",
+  "transformers": "4.32.0",
+  "peft": "0.5.0",
+  "device": "cuda",
+  "gpu": "NVIDIA H200"
+ },
+ "status": "complete",
+ "merged_weights_sha256": {
+  "model.safetensors": "98c90c1ae58980e8af60b2cffb57b4d1336b550e6b425b95cbcdf5d3c43b1f2e"
+ }
+}

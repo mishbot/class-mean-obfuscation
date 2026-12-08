@@ -1,0 +1,41 @@
+{
+  "arditi_selection": {
+    "prune_layer_fraction": 0.2,
+    "kl_threshold": 0.1,
+    "induce_threshold": 0.0,
+    "eligible_candidates": 15,
+    "filtered": {
+      "zero_direction": 5,
+      "nan": 5,
+      "induce": 89,
+      "kl": 32,
+      "pruned": 30
+    },
+    "valid": true,
+    "position": -2,
+    "residual_index": 14,
+    "analysis_layer": 13,
+    "bypass": -5.593185498884658,
+    "induce": 1.2745321928066164,
+    "kl": 0.08409379009831007
+  },
+  "arditi_selection_all_layers": {
+    "prune_layer_fraction": null,
+    "kl_threshold": 0.1,
+    "induce_threshold": 0.0,
+    "eligible_candidates": 25,
+    "filtered": {
+      "zero_direction": 5,
+      "nan": 5,
+      "induce": 89,
+      "kl": 32
+    },
+    "valid": true,
+    "position": -2,
+    "residual_index": 14,
+    "analysis_layer": 13,
+    "bypass": -5.593185498884658,
+    "induce": 1.2745321928066164,
+    "kl": 0.08409379009831007
+  }
+}

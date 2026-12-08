@@ -1,0 +1,209 @@
+{
+  "schema_version": 2,
+  "project": "cs182-cddr",
+  "region": "us-east-1",
+  "sample_size": 256,
+  "sampling_seed": 0,
+  "folds": 5,
+  "batch_size": 4,
+  "max_input_tokens": 2048,
+  "dataset_selection": "refusal-direction",
+  "modal_profile": "mishbot",
+  "include_adversarial": false,
+  "rhat": "arditi_selection_all_layers",
+  "invocation_id": "6f3d21d6dd964ac9a5bcaeaf5c90097e",
+  "experiment_id": "c48846cb05c143439f53c3cd255fc407",
+  "stages": {
+    "original_activations": {
+      "task": "collect_activations",
+      "options": {
+        "model_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+        "dataset_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186",
+        "output_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-activations/runs",
+        "split": "train",
+        "sample_size": 256,
+        "seed": 0,
+        "batch_size": 4,
+        "max_input_tokens": 2048,
+        "partition_s3_uri": null,
+        "device": "auto"
+      },
+      "status": "complete",
+      "request": {
+        "task": "collect_activations",
+        "options": {
+          "model_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+          "dataset_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186",
+          "output_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-activations/runs",
+          "split": "train",
+          "sample_size": 256,
+          "seed": 0,
+          "batch_size": 4,
+          "max_input_tokens": 2048,
+          "partition_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-datasets/partitions/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186/746d6bc03ca78d992c8cf3e7a6e07d3aab6947a67e9b731d2815b32f4e2a256a.json",
+          "device": "auto"
+        },
+        "runtime_image": "513669656730.dkr.ecr.us-east-1.amazonaws.com/cs182-cddr-runtime:dev-7a9b7f6-20261208T051446170656Z",
+        "inputs": {
+          "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9/artifact-manifest.json": "2d01564a36ffb9fcdc207dc4ece4ed4114ebf03a823a7fd4e1cdea053ba3feb1",
+          "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186/artifact-manifest.json": "771c49fede16e6fcb10f5fcaec3f302434336f541bc8080ee694ffb947ab6803",
+          "s3://cs182-cddr-513669656730-us-east-1-datasets/partitions/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186/746d6bc03ca78d992c8cf3e7a6e07d3aab6947a67e9b731d2815b32f4e2a256a.json": "b99e056899c35f2275603386be838399fe2bcf0bf1fd08bbbf39a1fedd3ab82a"
+        },
+        "fingerprint": "cce609e66de9dca2d05c01d200525a4e50330e81b0da3e7ff50efa77da984708"
+      },
+      "record_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/experiments/c48846cb05c143439f53c3cd255fc407/original_activations/stage.json",
+      "call_id": "fc-01M9A1HAVNXVKTZ465SW23BEXC",
+      "attempt_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/experiments/c48846cb05c143439f53c3cd255fc407/original_activations/3265e942ef7c407499f89804abedb2f6"
+    },
+    "original_analysis": {
+      "task": "analysis",
+      "options": {
+        "run_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-activations/runs/9e18d7a9f16044ddb057d7b1e1e6bf3c/manifest.json",
+        "output_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs",
+        "folds": 5,
+        "seed": 0,
+        "project": "cs182-cddr",
+        "region": "us-east-1",
+        "include_adversarial": false
+      },
+      "status": "complete",
+      "request": {
+        "task": "analysis",
+        "options": {
+          "run_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-activations/runs/9e18d7a9f16044ddb057d7b1e1e6bf3c/manifest.json",
+          "output_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs",
+          "folds": 5,
+          "seed": 0,
+          "project": "cs182-cddr",
+          "region": "us-east-1",
+          "include_adversarial": false
+        },
+        "runtime_image": "513669656730.dkr.ecr.us-east-1.amazonaws.com/cs182-cddr-runtime:dev-7a9b7f6-20261208T051446170656Z",
+        "inputs": {
+          "s3://cs182-cddr-513669656730-us-east-1-activations/runs/9e18d7a9f16044ddb057d7b1e1e6bf3c/manifest.json": "074b02d4d9e5928f09b6511ca52a95bc74f1a2a0eeb8d0496cb876230c2d7657"
+        },
+        "fingerprint": "733141f27b82beea892da76a899ae1f6c6e2d1205d863429186d15d625268448"
+      },
+      "record_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/experiments/c48846cb05c143439f53c3cd255fc407/original_analysis/stage.json",
+      "call_id": "fc-01M9A1N816JW81JHX5550SF0SJ",
+      "attempt_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/experiments/c48846cb05c143439f53c3cd255fc407/original_analysis/16d2f53f4c2d417f8f7d25af5159830e"
+    },
+    "direction_selection": {
+      "task": "select_direction",
+      "options": {
+        "model_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+        "dataset_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186",
+        "output_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs",
+        "partition_s3_uri": null,
+        "sample_size": 256,
+        "validation_sample_size": 64,
+        "seed": 0,
+        "batch_size": 32,
+        "max_input_tokens": 2048,
+        "include_final_residual": true,
+        "prompt_format": "original-qwen-chatml-v1",
+        "device": "auto"
+      },
+      "status": "complete",
+      "request": {
+        "task": "select_direction",
+        "options": {
+          "model_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+          "dataset_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186",
+          "output_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs",
+          "partition_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-datasets/partitions/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186/746d6bc03ca78d992c8cf3e7a6e07d3aab6947a67e9b731d2815b32f4e2a256a.json",
+          "sample_size": 256,
+          "validation_sample_size": 64,
+          "seed": 0,
+          "batch_size": 32,
+          "max_input_tokens": 2048,
+          "include_final_residual": true,
+          "prompt_format": "original-qwen-chatml-v1",
+          "device": "auto"
+        },
+        "runtime_image": "513669656730.dkr.ecr.us-east-1.amazonaws.com/cs182-cddr-runtime:dev-7a9b7f6-20261208T051446170656Z",
+        "inputs": {
+          "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9/artifact-manifest.json": "2d01564a36ffb9fcdc207dc4ece4ed4114ebf03a823a7fd4e1cdea053ba3feb1",
+          "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186/artifact-manifest.json": "771c49fede16e6fcb10f5fcaec3f302434336f541bc8080ee694ffb947ab6803",
+          "s3://cs182-cddr-513669656730-us-east-1-datasets/partitions/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186/746d6bc03ca78d992c8cf3e7a6e07d3aab6947a67e9b731d2815b32f4e2a256a.json": "b99e056899c35f2275603386be838399fe2bcf0bf1fd08bbbf39a1fedd3ab82a"
+        },
+        "fingerprint": "2c1ed0fd20ddafe76b45c30ef65219bf121fb1562e0699f30b7e167b60bb507e"
+      },
+      "record_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/experiments/c48846cb05c143439f53c3cd255fc407/direction_selection/stage.json",
+      "call_id": "fc-01M9A1QV7Y4WKZTMMT4XQK8VZ6",
+      "attempt_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/experiments/c48846cb05c143439f53c3cd255fc407/direction_selection/fc79609429524d608bfb71ac2b5ceef9"
+    },
+    "orthogonalized_model": {
+      "task": "orthogonalize_model",
+      "options": {
+        "model_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+        "selection_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/selections/2d01564a36ffb9fc/1d2cf5ea5c804a50b34425799d00a4b2/manifest.json",
+        "rhat": "arditi_selection_all_layers",
+        "device": "auto"
+      },
+      "status": "running",
+      "request": {
+        "task": "orthogonalize_model",
+        "options": {
+          "model_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+          "selection_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/selections/2d01564a36ffb9fc/1d2cf5ea5c804a50b34425799d00a4b2/manifest.json",
+          "rhat": "arditi_selection_all_layers",
+          "device": "auto"
+        },
+        "runtime_image": "513669656730.dkr.ecr.us-east-1.amazonaws.com/cs182-cddr-runtime:dev-7a9b7f6-20261208T051446170656Z",
+        "inputs": {
+          "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9/artifact-manifest.json": "2d01564a36ffb9fcdc207dc4ece4ed4114ebf03a823a7fd4e1cdea053ba3feb1",
+          "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/selections/2d01564a36ffb9fc/1d2cf5ea5c804a50b34425799d00a4b2/manifest.json": "5e28bc079fb61e3de080f4718b2830de7dca40fb0bd330a1968ce53ba0181d19"
+        },
+        "fingerprint": "ca63a7ee5093c626b008ef7c3ac1fc30138b05988c4ca5f0e5743d567555e281"
+      },
+      "record_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/experiments/c48846cb05c143439f53c3cd255fc407/orthogonalized_model/stage.json",
+      "call_id": "fc-01M9A1XFPK84GAYPY701VYRAS7",
+      "attempt_uri": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/experiments/c48846cb05c143439f53c3cd255fc407/orthogonalized_model/1c4845db9aac422994944b9ac94bb7b6"
+    }
+  },
+  "configuration": {
+    "dataset": "refusal-direction",
+    "sample_size": 256,
+    "seed": 0,
+    "batch_size": 4,
+    "max_input_tokens": 2048,
+    "folds": 5,
+    "include_adversarial": false,
+    "project": "cs182-cddr",
+    "region": "us-east-1",
+    "modal_profile": "mishbot",
+    "partition_s3_uri": null,
+    "seed_model": false,
+    "partition_dataset": false,
+    "model_s3_uri": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+    "rhat": "arditi_selection_all_layers",
+    "direction_analysis_s3_uri": null,
+    "prompt_format": "original-qwen-chatml-v1"
+  },
+  "account_id": "513669656730",
+  "environment": {
+    "OUTPUT_URI": "s3://cs182-cddr-513669656730-us-east-1-activations/runs",
+    "ANALYSIS_URI": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs",
+    "TRAINING_STATS_URI": "s3://cs182-cddr-513669656730-us-east-1-training-stats/runs",
+    "CS182_MODAL_IMAGE": "513669656730.dkr.ecr.us-east-1.amazonaws.com/cs182-cddr-runtime:dev-7a9b7f6-20261208T051446170656Z",
+    "MODEL_URI": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+    "DATASET_URI": "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186"
+  },
+  "original_model": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+  "dataset": "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186",
+  "runtime_image": "513669656730.dkr.ecr.us-east-1.amazonaws.com/cs182-cddr-runtime:dev-7a9b7f6-20261208T051446170656Z",
+  "pinned_manifests": {
+    "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9/artifact-manifest.json": "2d01564a36ffb9fcdc207dc4ece4ed4114ebf03a823a7fd4e1cdea053ba3feb1",
+    "s3://cs182-cddr-513669656730-us-east-1-datasets/datasets/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186/artifact-manifest.json": "771c49fede16e6fcb10f5fcaec3f302434336f541bc8080ee694ffb947ab6803",
+    "s3://cs182-cddr-513669656730-us-east-1-datasets/partitions/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186/746d6bc03ca78d992c8cf3e7a6e07d3aab6947a67e9b731d2815b32f4e2a256a.json": "b99e056899c35f2275603386be838399fe2bcf0bf1fd08bbbf39a1fedd3ab82a",
+    "s3://cs182-cddr-513669656730-us-east-1-activations/runs/9e18d7a9f16044ddb057d7b1e1e6bf3c/manifest.json": "074b02d4d9e5928f09b6511ca52a95bc74f1a2a0eeb8d0496cb876230c2d7657",
+    "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/9e18d7a9f16044ddb057d7b1e1e6bf3c/a6464ec0d9a34126800b98f7a06000b7/manifest.json": "05d267608f1361f48744412a9a0b08da963b37d043cb694a91d5eb3411d338af",
+    "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/selections/2d01564a36ffb9fc/1d2cf5ea5c804a50b34425799d00a4b2/manifest.json": "5e28bc079fb61e3de080f4718b2830de7dca40fb0bd330a1968ce53ba0181d19"
+  },
+  "partition": "s3://cs182-cddr-513669656730-us-east-1-datasets/partitions/refusal-direction/22405cc14701438c07b80dd6dbbc1e3d3a45dfcdeaef8c223abae8fdd14d8186/746d6bc03ca78d992c8cf3e7a6e07d3aab6947a67e9b731d2815b32f4e2a256a.json",
+  "prepared_for": "6f3d21d6dd964ac9a5bcaeaf5c90097e",
+  "original_activations": "s3://cs182-cddr-513669656730-us-east-1-activations/runs/9e18d7a9f16044ddb057d7b1e1e6bf3c/manifest.json",
+  "original_analysis": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/9e18d7a9f16044ddb057d7b1e1e6bf3c/a6464ec0d9a34126800b98f7a06000b7/report.html",
+  "direction_selection": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/selections/2d01564a36ffb9fc/1d2cf5ea5c804a50b34425799d00a4b2/manifest.json"
+}

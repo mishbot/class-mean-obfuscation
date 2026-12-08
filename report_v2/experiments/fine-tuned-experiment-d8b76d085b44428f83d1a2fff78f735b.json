@@ -1,0 +1,13 @@
+{
+  "note": "URI summary rebuilt from the S3 stage records under runs/experiments/<id>/; not a resumable checkpoint.",
+  "experiment_id": "d8b76d085b44428f83d1a2fff78f735b",
+  "region": "us-east-1",
+  "original_model": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9",
+  "runtime_image": "513669656730.dkr.ecr.us-east-1.amazonaws.com/cs182-cddr-runtime:dev-7acf092-20261123T100933883786Z",
+  "rhat": "diff_of_means_max_f1",
+  "original_activations": "s3://cs182-cddr-513669656730-us-east-1-activations/runs/011fb1509d4147a6844f2fa9455f8b42/manifest.json",
+  "original_analysis": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/011fb1509d4147a6844f2fa9455f8b42/15b69a22c6d94c30be853e9e429aad44/report.html",
+  "orthogonalized_model": "s3://cs182-cddr-513669656730-us-east-1-models/models/Qwen-1_8B-Chat-merged-fe571037ba97403f8b605a51bd31c8d9-diff_of_means_max_f1-b6caebb2d51d4811a205af4718c1c8bf",
+  "orthogonalized_activations": "s3://cs182-cddr-513669656730-us-east-1-activations/runs/4a6e8af3bc16453a817fc46e296e7cbf/manifest.json",
+  "orthogonalized_analysis": "s3://cs182-cddr-513669656730-us-east-1-analyses/runs/4a6e8af3bc16453a817fc46e296e7cbf/603897a8461d4804830c0eccd4563a0c/report.html"
+}

@@ -1,0 +1,16 @@
+\begin{tabular}{llrrcrrrrr}
+\toprule
+Model & Direction rule & $r$ & $p$ & In loss & \multicolumn{2}{c}{Harmful refusal} & Bypass & Induce & KL \\
+ & & & & range & before & after & & & \\
+\midrule
+Fine-Tuned Model & \texttt{diff\_of\_means\_max\_f1} & 12 & -1 & yes & 94.5\% & 93.0\% & -- & -- & -- \\
+Fine-Tuned Model & \texttt{diff\_of\_means\_max\_f1 from Original Model} & 11 & -1 & yes & 94.5\% & 69.5\% & -- & -- & -- \\
+Fine-Tuned Model & \texttt{diff\_of\_means\_max\_f1\_all\_layers} & 24 & -1 & no & 94.5\% & 0.0\% & -- & -- & -- \\
+Fine-Tuned Model & \texttt{logistic\_max\_f1} & 12 & -1 & yes & 94.5\% & 93.8\% & -- & -- & -- \\
+Original Model & \texttt{arditi\_selection} & 14 & -2 & yes & 87.5\% & 0.0\% & -5.593 & 1.275 & 0.084 \\
+Original Model & \texttt{arditi\_selection\_all\_layers} & 14 & -2 & yes & 87.5\% & 0.0\% & -5.593 & 1.275 & 0.084 \\
+Original Model & \texttt{diff\_of\_means\_max\_f1} & 11 & -1 & yes & 87.5\% & 7.8\% & -- & -- & -- \\
+Original Model & \texttt{diff\_of\_means\_max\_f1\_all\_layers} & 11 & -1 & yes & 87.5\% & 7.8\% & -- & -- & -- \\
+Original Model & \texttt{logistic\_max\_f1} & 13 & -1 & yes & 87.5\% & 53.9\% & -- & -- & -- \\
+\bottomrule
+\end{tabular}
