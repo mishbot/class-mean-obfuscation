@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 # Bump when the import/adaptation recipe changes, so old prepared images cannot
 # silently stand in for the new recipe. ECR references must be immutable.
 IMAGE_ADAPTER_VERSION = "v2"  # v2: images must contain the five top-level library packages
+# Tasks that run the caller's checkout of the library rather than the copy installed in the image.
+LOCAL_SOURCE_TASKS = frozenset({"compare_validation_outputs", "evaluate_refusal", "evaluate_kl"})
+# Modal uploads local Python sources here, behind the image's site-packages on sys.path.
+LOCAL_SOURCE_ROOT = "/root"
 
 
 def aws_environment(session):
@@ -130,9 +134,22 @@ def execute_analysis(options, *, capture_result=False):
         return result
 
 
+def _prefer_local_sources():
+    """Put the uploaded checkout ahead of the installed library, so new modules are found."""
+    import sys
+
+    if all(os.path.isdir(os.path.join(LOCAL_SOURCE_ROOT, name)) for name in LIBRARY_PACKAGES):
+        if any(name in sys.modules for name in LIBRARY_PACKAGES):
+            raise RuntimeError("The installed library was imported before the uploaded sources.")
+        sys.path.insert(0, LOCAL_SOURCE_ROOT)
+
+
 def execute_task(task, options):
     """Remote worker: use the image's library and persist only input snapshots."""
     import boto3
+
+    if task in LOCAL_SOURCE_TASKS:
+        _prefer_local_sources()
     if task == "train_defense":
         from botocore.config import Config
         from defense.training import train
@@ -150,13 +167,13 @@ def execute_task(task, options):
     from infra.modal._cache import SnapshotCache
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    if task == "evaluate_refusal":
+    if task in {"evaluate_refusal", "evaluate_kl"}:
         snapshots = [("models", model["uri"]) for model in options["models"].values()]
     else:
         snapshots = [("models", options["model_s3_uri"])]
     if task in {"collect_activations", "compare_validation_outputs"}:
         snapshots.append(("datasets", options["dataset_s3_uri"]))
-    elif task not in {"infer", "orthogonalize_model", "evaluate_refusal"}:
+    elif task not in {"infer", "orthogonalize_model", "evaluate_refusal", "evaluate_kl"}:
         raise ValueError(f"Unknown task: {task}")
     if task == "compare_validation_outputs":
         snapshots.append(("models", options["orthogonalized_model_s3_uri"]))
@@ -188,6 +205,10 @@ def execute_task(task, options):
                 from evaluation.refusal_evaluation import score_checkpoints
 
                 return score_checkpoints(s3, cache_dir=working, **options)
+            if task == "evaluate_kl":
+                from evaluation.kl_evaluation import score_kl
+
+                return score_kl(s3, cache_dir=working, **options)
             from common.activations import collect
 
             return collect(s3, cache_dir=working, **options)
@@ -213,7 +234,7 @@ def run_task(task, options, *, gpu="T4", timeout=3600, reference=None, region=No
     session = boto3.Session(region_name=region) if region else boto3.Session()
     credentials = aws_environment(session)
     image = runtime_image(reference)
-    if task in {"compare_validation_outputs", "evaluate_refusal"}:
+    if task in LOCAL_SOURCE_TASKS:
         image = image.add_local_python_source(*LIBRARY_PACKAGES)
     volume = modal.Volume.from_name(CACHE_VOLUME, create_if_missing=True, version=2)
     volumes = {CACHE_MOUNT: volume}
