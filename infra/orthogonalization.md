@@ -1,13 +1,17 @@
 # Orthogonalize model weights
 
-Run a Modal job that removes a selected analysis direction from Qwen's
-residual-stream writers and publishes a new model snapshot in the models bucket.
+Run a Modal job that removes a direction, chosen by an analysis or by a
+[direction selection](direction_selection.md), from Qwen's residual-stream writers and
+publishes a new model snapshot in the models bucket.
 The source snapshot remains the input; the returned URI identifies the derived model.
 
 ## Run
 
-Rebuild the ECR runtime through [CodeBuild](codebuild/README.md) after committing
-and pushing these library changes, then prepare that image once:
+The command runs this checkout's library code on the prepared runtime image, so
+library edits take effect without a rebuild. Experiment stages run the image's own
+code: rebuild the ECR runtime through [CodeBuild](codebuild/README.md) before using
+new library code in an experiment. The image must be built from a commit that includes
+direction selection; older images are rejected when prepared. Prepare an image once:
 
 ```bash
 source infra/scripts/aws-login.sh
@@ -24,8 +28,10 @@ requests no GPU. Logs stream to the terminal; the final result is the new model'
 S3 URI. Only source model files use the existing transparent Modal snapshot cache.
 Derived files are staged temporarily and uploaded directly to S3.
 
-`--analysis-s3-uri` is required, so a newer analysis can never silently change
-the removed direction. It accepts the analysis directory or its `manifest.json`.
+Pass exactly one direction source, so a newer analysis can never silently change the
+removed direction: `--analysis-s3-uri` for the analysis selectors, or
+`--selection-s3-uri` with `--rhat arditi_selection` or `arditi_selection_all_layers`.
+Each accepts the artifact's directory or its `manifest.json`.
 The analysis must be **complete and match the exact source model manifest
 checksum**; otherwise the job fails before downloading the model weights. Corrupt artifacts
 fail explicitly. Use `--rhat` to select another direction:
@@ -44,11 +50,17 @@ uv run --locked --extra modal modal run infra/modal/orthogonalize_model.py \
 | `diff_of_means_max_f1` (default) | `non_adversarial_midpoint` |
 | `logistic_max_f1` | `non_adversarial_logistic` |
 | `refusal_regression_max_r2` | `non_adversarial_refusal` |
+| `diff_of_means_max_f1_all_layers` | best midpoint-F1 difference of means over every layer, ignoring the analysis cutoff |
+| `arditi_selection`, `arditi_selection_all_layers` | a [direction selection](direction_selection.md); pass `--selection-s3-uri` instead of `--analysis-s3-uri` |
 
 An exact exported name also works, such as `adversarial_midpoint` or
-`adversarial_refusal`, if the selected analysis included that group. Direction
-selection uses the layer already selected by the analysis, including its earliest
-layer tie-breaking rule. The script does not refit classifiers or recompute means.
+`adversarial_refusal`, if the selected analysis included that group. The analysis
+selectors use the layer already selected by the analysis, including its earliest
+layer tie-breaking rule; `diff_of_means_max_f1_all_layers` ranks every layer with the
+analysis's own per-layer F1 instead. The script does not refit classifiers or recompute
+means. Pass exactly one of `--analysis-s3-uri` and `--selection-s3-uri`. The derived
+model's direction provenance records `residual_index`, `position` and `analysis_layer`
+(see [direction selection](direction_selection.md#conventions)).
 
 The completion manifest, metrics, and NPZ must agree. Artifact sizes/checksums are
 verified, and NPZ loading disables pickle. The selected direction must be marked
@@ -96,8 +108,9 @@ and lists every file's size and checksum. A failed upload can leave orphan objec
 but cannot publish a successful completion marker.
 
 The manifest records the source model URI, identifier, original revision and
-manifest checksum; analysis URI/ID/checksum; selected direction name, layer,
-normalization and checksum; transformed parameter names/shapes/dtypes; and LM-head
+manifest checksum; the analysis (or selection) URI, ID and checksum; the selected
+direction's name, layer, residual index, position, normalization and checksum (and,
+for a selection, its bypass, induce and KL scores); transformed parameter names/shapes/dtypes; and LM-head
 untying. The derived `revision` is its own UUID, distinct from the source Hugging
 Face Git revision. Existing model downloading, inference, activation collection,
 and caching accept this snapshot format.
@@ -118,7 +131,9 @@ S3 storage/requests, and GPU time incur the usual charges.
 
 ## Library and verification
 
-`analysis_directions.load_analysis_direction` selects and verifies the direction.
+`analysis_directions.load_analysis_direction` selects and verifies an analysis
+direction; `analysis_directions.load_selection_direction` does the same for a
+direction selection, re-deriving the rule's choice from the saved scores.
 `weight_orthogonalization.project_weight` performs the rank-one operation;
 `orthogonalize_weights` edits an in-memory Qwen model; `orthogonalize_model`
 orchestrates source loading, transformation, and publication using an S3 client.

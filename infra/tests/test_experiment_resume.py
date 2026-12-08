@@ -449,6 +449,19 @@ class CheckpointTest(unittest.TestCase):
                 self.invoke(["--results-file", str(Path(directory) / "other.json"), "--rhat", "not_a_selector"],
                             Mock())
 
+    def test_probe_direction_attack_reuses_the_analysis_without_a_selection_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            commands = []
+            self.assertEqual(self.invoke(["--results-file", str(path), "--rhat", "logistic_max_f1"],
+                                         self.fake_execute(commands)), 0)
+            stages = [command[command.index("--stage") + 1] for command, _ in commands if "--stage" in command]
+            self.assertNotIn("direction_selection", stages)
+            self.assertEqual(json.loads(path.read_text())["stages"]["orthogonalized_model"]["options"], {
+                "model_s3_uri": "s3://models/original",
+                "analysis_s3_uri": "s3://analyses/runs/original_analysis/analysis",
+                "rhat": "logistic_max_f1", "device": "auto"})
+
     def test_selection_rules_add_a_selection_stage_that_feeds_the_attack(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "experiment.json"

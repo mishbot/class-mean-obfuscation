@@ -232,11 +232,13 @@ Constant refusal targets have undefined R² and are excluded from regression
 ranking. Degenerate directions are marked unavailable.
 
 Select classifiers by highest F1 and regression by highest R². For midpoint
-selection, apply the cutoff from [Arditi et al.'s reference implementation](https://github.com/andyrdt/refusal_direction/blob/main/pipeline/submodules/select_direction.py).
+selection, apply the cutoff from [Arditi et al.'s reference implementation](https://github.com/andyrdt/refusal_direction/blob/9d852fae1a9121c78b29142de733cb1340770cc3/pipeline/submodules/select_direction.py).
 Output layer `i` is eligible when `i + 1 < (4 * num_layers) // 5`, because the
 reference indexes block inputs. A 24-block model therefore uses outputs 0–17 as
 candidates. The report still shows metrics and plots for all layers. Midpoint F1
-ranks the eligible layers in this analysis.
+ranks the eligible layers in this analysis. Analysis layer `i` is residual index
+`i + 1`; to attack from layers beyond the cutoff, see
+[direction selection](direction_selection.md).
 
 Highlight every exact tie; use the earliest tied layer for the selected direction. Models are
 refitted on all subgroup rows for coefficient export. Classifier directions point

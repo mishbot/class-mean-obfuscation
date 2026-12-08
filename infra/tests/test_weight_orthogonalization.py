@@ -195,6 +195,22 @@ class AllLayersSelectorTest(unittest.TestCase):
         self.assertEqual((default.provenance['layer'], default.provenance['residual_index']), (1, 2))
         self.assertEqual(default.provenance['layer_policy'], 'analysis_selection')
 
+    def test_probe_selector_removes_the_logistic_weights_from_the_probe_layer(self):
+        s3 = AnalysisS3()
+        probe = np.array([0.0, 3.0, 4.0])
+        metrics = dict(manifest_sha256='a'*64, source_manifest=dict(model=dict(manifest_sha256='c'*64)),
+                       selected_directions=[dict(name='non_adversarial_midpoint', layer=1, valid=True),
+                                            dict(name='non_adversarial_logistic', layer=3, valid=True)])
+        key = publish_analysis(s3, 'probe', metrics, dict(
+            selected_names=np.array(['non_adversarial_midpoint', 'non_adversarial_logistic']),
+            selected_layers=np.array([1, 3]), selected_valid=np.array([True, True]),
+            selected_directions=np.stack([np.array([1.0, 0.0, 0.0]), probe])))
+        result = self.load(s3, key, rhat='logistic_max_f1')
+        np.testing.assert_allclose(result.vector, probe / 5.0)
+        self.assertEqual({name: result.provenance[name] for name in ('name', 'layer', 'residual_index', 'layer_policy')},
+                         dict(name='non_adversarial_logistic', layer=3, residual_index=4,
+                              layer_policy='analysis_selection'))
+
     def test_ties_pick_the_earliest_layer_and_unscored_or_zero_layers_are_skipped(self):
         s3 = AnalysisS3()
         tie = layerwise_analysis_snapshot(s3, 'tie', self.DIFFERENCES, [0.5, 0.9, 0.7, 0.9], recorded=1, limit=3)
