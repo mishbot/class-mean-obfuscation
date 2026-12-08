@@ -1,4 +1,4 @@
-"""Evaluate original and fine-tuned model snapshots on the same held-out prompts."""
+"""Evaluate original and fine-tuned checkpoints before and after the attack."""
 
 import json
 import os
@@ -8,7 +8,6 @@ from tempfile import TemporaryDirectory
 
 import modal
 
-from common.report_paths import FINE_TUNED, ORIGINAL
 from evaluation.refusal_evaluation import prepare_evaluation
 from evaluation.refusal_report import write_report
 from infra.modal._runner import modal_image_name, run_task
@@ -30,6 +29,8 @@ def main(
     preflight_only: bool = False,
     legacy_training_pools: str = "",
     defended_model: str = "",
+    original_after_attack_model: str = "",
+    fine_tuned_after_attack_model: str = "",
 ) -> None:
     import boto3
 
@@ -38,6 +39,8 @@ def main(
     fine_tuned_model = fine_tuned_model or defended_model
     if not fine_tuned_model:
         raise ValueError("Pass --fine-tuned-model to select the fine-tuned checkpoint.")
+    if not original_after_attack_model or not fine_tuned_after_attack_model:
+        raise ValueError("Pass --original-after-attack-model and --fine-tuned-after-attack-model.")
     destination = Path(output).expanduser()
     reference = runtime_image or os.environ.get("CS182_MODAL_IMAGE", "")
     if not preflight_only:
@@ -55,7 +58,12 @@ def main(
     with TemporaryDirectory(prefix="cs182-refusal-preflight-") as cache:
         selected, provenance = prepare_evaluation(
             boto3.Session(region_name=region or None).client("s3"),
-            {ORIGINAL: original_model, FINE_TUNED: fine_tuned_model},
+            {
+                "original-before-attack": original_model,
+                "fine-tuned-before-attack": fine_tuned_model,
+                "original-after-attack": original_after_attack_model,
+                "fine-tuned-after-attack": fine_tuned_after_attack_model,
+            },
             {"harmbench": harmbench, "jailbreakbench": jailbreakbench},
             cache,
             legacy_training_pools=legacy_training_pools or None,

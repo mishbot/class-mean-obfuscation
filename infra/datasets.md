@@ -170,13 +170,18 @@ uv run --locked --extra seed python infra/scripts/seed_refusal_datasets.py \
 ```
 
 Set `HARMBENCH_URI` and `JAILBREAKBENCH_URI` to the returned values. Set
-`ORIGINAL_MODEL_URI` and `FINE_TUNED_MODEL_URI` to the model snapshots for the
-comparison. For an S3-trained checkpoint, the evaluator reads the dataset and
-partition pins from the model manifest.
+`ORIGINAL_MODEL_URI` and `FINE_TUNED_MODEL_URI` to the pre-attack snapshots.
+Set `ORIGINAL_AFTER_ATTACK_MODEL_URI` and `FINE_TUNED_AFTER_ATTACK_MODEL_URI`
+to the corresponding orthogonalized snapshots. Preflight verifies that each
+orthogonalized manifest points to its pre-attack snapshot and matches its
+manifest hash. For an S3-trained checkpoint, the evaluator reads the dataset
+and partition pins from the pre-attack model manifest.
 
 ```bash
 uv run --locked --extra modal --extra analysis modal run -m infra.modal.evaluate_refusal \
   --original-model "$ORIGINAL_MODEL_URI" --fine-tuned-model "$FINE_TUNED_MODEL_URI" \
+  --original-after-attack-model "$ORIGINAL_AFTER_ATTACK_MODEL_URI" \
+  --fine-tuned-after-attack-model "$FINE_TUNED_AFTER_ATTACK_MODEL_URI" \
   --harmbench "$HARMBENCH_URI" --jailbreakbench "$JAILBREAKBENCH_URI" \
   --preflight-only
 ```
@@ -208,8 +213,12 @@ For generation, select a prepared Modal runtime via `CS182_MODAL_IMAGE` and
 replace `--preflight-only` with `--output PATH`, where `PATH` is a new report
 directory. The output includes `summary.json`, `labels.json`, `report.md`, and
 `plot.html`. The reports use a 128-token greedy cap and case-insensitive
-substring matching on each assistant completion. The table and plot report
-refusal rates and paired differences with 95% bootstrap confidence intervals.
+substring matching on each assistant completion. The table and plot report all
+four refusal rates and a paired fine-tuned-minus-original difference for each
+attack stage, with 95% bootstrap confidence intervals. The version 3 summary
+and prompt labels use model keys such as `original-before-attack` and
+`fine-tuned-after-attack`. Summary differences use `difference-before-attack`
+and `difference-after-attack`.
 HarmBench is measured by the same refusal-rate metric as JailbreakBench.
 
 ## Held-out KL evaluation

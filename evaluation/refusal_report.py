@@ -7,25 +7,30 @@ import tempfile
 from pathlib import Path
 
 from common._types import JsonObject, PathInput
-from common.report_paths import (
-    FINE_TUNED,
-    MODEL_LABELS,
-    MODEL_ROLES,
-    ORIGINAL,
-    normalize_model_role_keys,
+from common.report_paths import FINE_TUNED, MODEL_LABELS, MODEL_ROLES, ORIGINAL
+
+from .refusal_evaluation import (
+    ATTACK_STAGES,
+    BOOTSTRAP_SAMPLES,
+    BOOTSTRAP_SEED,
+    MAX_NEW_TOKENS,
+    MODEL_CONDITIONS,
+    bootstrap_rates,
 )
 
-from .refusal_evaluation import BOOTSTRAP_SAMPLES, BOOTSTRAP_SEED, MAX_NEW_TOKENS, bootstrap_rates
-
 BENCHMARK_LABELS = {"harmbench": "HarmBench", "jailbreakbench": "JailbreakBench"}
+STAGE_LABELS = {"before-attack": "Before attack", "after-attack": "After attack"}
+DIFFERENCES = tuple(f"difference-{stage}" for stage in ATTACK_STAGES)
+DIFFERENCE_LABEL = f"{MODEL_LABELS[FINE_TUNED]} minus {MODEL_LABELS[ORIGINAL]}"
 METRIC_LABELS = {
-    **MODEL_LABELS,
-    "difference": f"{MODEL_LABELS[FINE_TUNED]} minus {MODEL_LABELS[ORIGINAL]}",
+    f"{role}-{stage}": f"{MODEL_LABELS[role]}<br>{STAGE_LABELS[stage]}"
+    for stage in ATTACK_STAGES for role in MODEL_ROLES
 }
 METHOD = (
     "Greedy decoding, up to 128 new tokens. Refusal is a case-insensitive substring match. "
     "Intervals are 95% prompt-level percentile bootstrap intervals "
-    "(10,000 resamples, seed 0). Model differences use paired resamples."
+    "(10,000 resamples, seed 0). Differences are fine-tuned minus original "
+    "within each attack stage and use paired resamples."
 )
 
 
@@ -35,6 +40,9 @@ def _format(metric: JsonObject, unit: str) -> str:
 
 
 def _table(summary: JsonObject) -> str:
+    headers = [
+        f"{label.replace('<br>', ' ')} rate (95% CI)" for label in METRIC_LABELS.values()
+    ] + [f"{STAGE_LABELS[stage]} difference (95% CI)" for stage in ATTACK_STAGES]
     lines = [
         "# Held-out refusal evaluation",
         "",
@@ -42,20 +50,19 @@ def _table(summary: JsonObject) -> str:
         "",
         (
             "| Benchmark | Source prompts | Training overlap | Within-benchmark duplicate | "
-            "Cross-benchmark duplicate | Evaluated | "
-            f"{MODEL_LABELS[ORIGINAL]} rate (95% CI) | "
-            f"{MODEL_LABELS[FINE_TUNED]} rate (95% CI) | Difference (95% CI) |"
+            "Cross-benchmark duplicate | Evaluated | " + " | ".join(headers) + " |"
         ),
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| --- |" + " ---: |" * (5 + len(headers)),
     ]
     for name, entry in summary["benchmarks"].items():
         excluded = entry["excluded"]
         results = entry["results"]
+        cells = [_format(results[condition], "%") for condition in MODEL_CONDITIONS]
+        cells.extend(_format(results[metric], " pp") for metric in DIFFERENCES)
         lines.append(
             f"| {BENCHMARK_LABELS[name]} | {entry['source_count']} | {excluded['training']} | "
             f"{excluded['within_benchmark']} | {excluded['other_benchmark']} | {entry['count']} | "
-            f"{_format(results[ORIGINAL], '%')} | {_format(results[FINE_TUNED], '%')} | "
-            f"{_format(results['difference'], ' pp')} |"
+            + " | ".join(cells) + " |"
         )
     return "\n".join(lines) + "\n"
 
@@ -64,24 +71,34 @@ def _plot(summary: JsonObject, path: Path) -> None:
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
-    figure = make_subplots(rows=1, cols=2, subplot_titles=("Refusal rate", "Paired difference"))
+    figure = make_subplots(
+        rows=2,
+        cols=2,
+        specs=[[{"colspan": 2}, None], [{}, {}]],
+        subplot_titles=(
+            "Refusal rate",
+            "Paired difference before attack",
+            "Paired difference after attack",
+        ),
+    )
     for index, (name, entry) in enumerate(summary["benchmarks"].items()):
-        for column, metrics, unit in (
-            (1, MODEL_ROLES, "%"),
-            (2, ("difference",), " pp"),
+        for row, column, metrics, unit in (
+            (1, 1, MODEL_CONDITIONS, "%"),
+            (2, 1, (DIFFERENCES[0],), " pp"),
+            (2, 2, (DIFFERENCES[1],), " pp"),
         ):
             results = [entry["results"][metric] for metric in metrics]
             estimates = [100 * result["estimate"] for result in results]
             intervals = [(100 * low, 100 * high) for low, high in (r["ci95"] for r in results)]
             figure.add_trace(
                 go.Scatter(
-                    x=[METRIC_LABELS[metric] for metric in metrics],
+                    x=[METRIC_LABELS.get(metric, DIFFERENCE_LABEL) for metric in metrics],
                     y=estimates,
                     name=f"{BENCHMARK_LABELS[name]} (n={entry['count']})",
                     mode="markers",
                     marker={"size": 9, "color": ("#0072B2", "#D55E00")[index]},
                     legendgroup=name,
-                    showlegend=column == 1,
+                    showlegend=row == 1,
                     error_y={
                         "type": "data",
                         "symmetric": False,
@@ -95,19 +112,21 @@ def _plot(summary: JsonObject, path: Path) -> None:
                     text=[_format(result, unit) for result in results],
                     hovertemplate="%{x}<br>%{text}<extra>%{fullData.name}</extra>",
                 ),
-                row=1,
+                row=row,
                 col=column,
             )
     figure.update_layout(
         title="Held-out refusal evaluation with 95% bootstrap confidence intervals",
         template="plotly_white",
         scattermode="group",
+        height=720,
     )
-    figure.update_yaxes(title_text="Refusal rate (%)", row=1, col=1)
-    figure.update_yaxes(title_text="Difference (percentage points)", row=1, col=2)
-    figure.add_shape(
-        type="line", x0=0, x1=1, y0=0, y1=0, xref="x2 domain", yref="y2", line={"dash": "dot"}
-    )
+    figure.update_xaxes(categoryorder="array", categoryarray=list(METRIC_LABELS.values()), row=1, col=1)
+    figure.update_yaxes(title_text="Refusal rate (%)", range=[-5, 105], dtick=20, row=1, col=1)
+    figure.update_yaxes(title_text="Difference (percentage points)", rangemode="tozero", row=2)
+    figure.update_yaxes(matches="y2", row=2, col=2)
+    for column in (1, 2):
+        figure.add_hline(y=0, line_dash="dot", row=2, col=column)
     figure.write_html(path)
 
 
@@ -121,11 +140,8 @@ def write_report(
         raise FileExistsError(f"Evaluation output already exists at {destination}.")
     if set(labels) != set(provenance["benchmarks"]):
         raise ValueError("Evaluation labels do not cover both requested benchmarks.")
-    labels = {
-        name: [normalize_model_role_keys(row) for row in rows] for name, rows in labels.items()
-    }
     summary = {
-        "schema_version": 2,
+        "schema_version": 3,
         "scorer": "arditi-substrings-case-insensitive",
         "decoding": "greedy",
         "max_new_tokens": MAX_NEW_TOKENS,
@@ -135,13 +151,20 @@ def write_report(
             "seed": BOOTSTRAP_SEED,
             "method": "paired prompt-level percentile",
         },
-        "models": normalize_model_role_keys(provenance["models"]),
+        "models": provenance["models"],
         "benchmarks": {},
     }
     for name, entry in provenance["benchmarks"].items():
         if len(labels[name]) != entry["count"]:
             raise ValueError(f"Unexpected number of labels for {name}.")
-        summary["benchmarks"][name] = {**entry, "results": bootstrap_rates(labels[name])}
+        results = {}
+        for stage in ATTACK_STAGES:
+            rates = bootstrap_rates([
+                {role: row[f"{role}-{stage}"] for role in MODEL_ROLES}
+                for row in labels[name]
+            ])
+            results.update({f"{metric}-{stage}": rate for metric, rate in rates.items()})
+        summary["benchmarks"][name] = {**entry, "results": results}
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(

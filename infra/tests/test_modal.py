@@ -409,8 +409,10 @@ class ModalAdapterTest(unittest.TestCase):
         app.run.return_value = nullcontext()
         worker.remote.side_effect = runner.execute_task
         models = {
-            "original": {"uri": "s3://models/original"},
-            "fine-tuned": {"uri": "s3://models/fine-tuned"},
+            "original-before-attack": {"uri": "s3://models/original"},
+            "fine-tuned-before-attack": {"uri": "s3://models/fine-tuned"},
+            "original-after-attack": {"uri": "s3://models/attacked-original"},
+            "fine-tuned-after-attack": {"uri": "s3://models/attacked-fine-tuned"},
         }
         selected = {"harmbench": [], "jailbreakbench": []}
         provenance = {"models": models, "benchmarks": {}}
@@ -421,7 +423,7 @@ class ModalAdapterTest(unittest.TestCase):
                 patch.object(runner.modal, "App", return_value=app), \
                 patch.object(runner.modal.Volume, "from_name"), \
                 patch.object(runner.modal, "enable_output", return_value=nullcontext()), \
-                patch("infra.modal._cache.SnapshotCache"), \
+                patch("infra.modal._cache.SnapshotCache") as cache, \
                 patch.object(evaluate_refusal, "find_spec", return_value=object()), \
                 patch.object(evaluate_refusal, "prepare_evaluation", return_value=(selected, provenance)), \
                 patch.object(evaluate_refusal, "write_report") as report, \
@@ -430,6 +432,8 @@ class ModalAdapterTest(unittest.TestCase):
             evaluate_refusal.main(
                 "s3://models/original", "s3://datasets/harmbench", "s3://datasets/jailbreakbench",
                 fine_tuned_model="s3://models/fine-tuned",
+                original_after_attack_model="s3://models/attacked-original",
+                fine_tuned_after_attack_model="s3://models/attacked-fine-tuned",
                 output=str(output), runtime_image=self.image, gpu="L4",
             )
         self.assertEqual(app.function.call_args.kwargs["gpu"], "L4")
@@ -437,6 +441,7 @@ class ModalAdapterTest(unittest.TestCase):
         self.assertEqual(score.call_args.kwargs["device"], "cuda")
         self.assertEqual(score.call_args.kwargs["models"], models)
         self.assertEqual(score.call_args.kwargs["selected"], selected)
+        self.assertEqual(cache.call_args.args[2], [("models", model["uri"]) for model in models.values()])
         report.assert_called_once_with(output, provenance, {})
 
     def test_local_source_tasks_import_the_uploaded_checkout_first(self):
@@ -507,13 +512,26 @@ class ModalAdapterTest(unittest.TestCase):
 
     def test_refusal_entrypoint_accepts_legacy_model_flag_and_rejects_conflicts(self):
         args = ("s3://models/original", "s3://datasets/harmbench", "s3://datasets/jailbreakbench")
+        after_attack = {
+            "original_after_attack_model": "s3://models/attacked-original",
+            "fine_tuned_after_attack_model": "s3://models/attacked-fine-tuned",
+        }
         with patch("boto3.Session"), \
                 patch.object(evaluate_refusal, "prepare_evaluation", return_value=({}, {})) as prepare, \
                 patch("sys.stdout", new_callable=io.StringIO):
-            evaluate_refusal.main(*args, defended_model="s3://models/fine-tuned", preflight_only=True)
+            with self.assertRaisesRegex(ValueError, "--original-after-attack-model"):
+                evaluate_refusal.main(*args, fine_tuned_model="s3://models/fine-tuned", preflight_only=True)
+            evaluate_refusal.main(*args, defended_model="s3://models/fine-tuned",
+                                  preflight_only=True, **after_attack)
             legacy_models = prepare.call_args.args[1]
-            self.assertEqual(legacy_models["fine-tuned"], "s3://models/fine-tuned")
-            evaluate_refusal.main(*args, fine_tuned_model="s3://models/fine-tuned", preflight_only=True)
+            self.assertEqual(legacy_models, {
+                "original-before-attack": args[0],
+                "fine-tuned-before-attack": "s3://models/fine-tuned",
+                "original-after-attack": after_attack["original_after_attack_model"],
+                "fine-tuned-after-attack": after_attack["fine_tuned_after_attack_model"],
+            })
+            evaluate_refusal.main(*args, fine_tuned_model="s3://models/fine-tuned",
+                                  preflight_only=True, **after_attack)
             self.assertEqual(prepare.call_args.args[1], legacy_models)
             with self.assertRaisesRegex(ValueError, "Conflicting values"):
                 evaluate_refusal.main(

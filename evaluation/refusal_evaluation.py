@@ -1,4 +1,4 @@
-"""Evaluate refusal on the same held-out benchmark prompts for two model snapshots."""
+"""Evaluate refusal on the same held-out prompts before and after orthogonalization."""
 
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ MAX_NEW_TOKENS = 128
 BOOTSTRAP_SAMPLES = 10_000
 BOOTSTRAP_SEED = 0
 LEGACY_TRAINING_FILES = ("harmful_train.json", "harmless_train.json")
+ATTACK_STAGES = ("before-attack", "after-attack")
+MODEL_CONDITIONS = tuple(f"{role}-{stage}" for stage in ATTACK_STAGES for role in MODEL_ROLES)
 # Arditi et al., Appendix D.1, stored in their case-insensitive form.
 REFUSAL_PHRASES = (
     "i'm sorry",
@@ -154,21 +156,44 @@ def pin_models(
     *,
     legacy_training_pools: PathInput | None = None,
 ) -> tuple[JsonObject, set[str]]:
-    """Pin both model manifests and collect every normalized prompt they were trained on."""
+    """Pin checkpoint manifests and collect normalized training prompts."""
     model_uris = normalize_model_role_keys(model_uris)
-    if model_uris[ORIGINAL].rstrip("/") == model_uris[FINE_TUNED].rstrip("/"):
-        raise ValueError("Original and fine-tuned checkpoints must be distinct snapshots.")
+    four_checkpoints = set(model_uris) == set(MODEL_CONDITIONS)
+    conditions = MODEL_CONDITIONS if four_checkpoints else MODEL_ROLES
+    locations = {condition: parse_s3_uri(model_uris[condition]) for condition in conditions}
+    if len(set(locations.values())) != len(conditions):
+        if not four_checkpoints:
+            raise ValueError("Original and fine-tuned checkpoints must be distinct snapshots.")
+        raise ValueError("All four model checkpoints must be distinct snapshots.")
     cache = Path(cache_dir)
     training_prompts: set[str] = set()
     models: JsonObject = {}
-    for role in MODEL_ROLES:
-        uri = model_uris[role]
-        bucket, prefix = parse_s3_uri(uri)
+    for condition in conditions:
+        bucket, prefix = locations[condition]
         with s3.get_object(Bucket=bucket, Key=f"{prefix}/{MANIFEST}")["Body"] as stream:
             data = stream.read()
         manifest = json.loads(data)
         validate_manifest(manifest)
-        model: JsonObject = {"uri": uri, "manifest_sha256": hashlib.sha256(data).hexdigest()}
+        models[condition] = model = {
+            "uri": model_uris[condition],
+            "manifest_sha256": hashlib.sha256(data).hexdigest(),
+        }
+        if condition.endswith("-after-attack"):
+            before = condition.removesuffix("-after-attack") + "-before-attack"
+            source = manifest.get("source_model")
+            if (
+                manifest.get("artifact_kind") != "orthogonalized_model"
+                or not isinstance(source, dict)
+                or source.get("manifest_sha256") != models[before]["manifest_sha256"]
+                or not isinstance(source.get("s3_uri"), str)
+                or parse_s3_uri(source["s3_uri"]) != locations[before]
+            ):
+                raise ValueError(f"The {condition} checkpoint must derive from {before}.")
+            model["source_model"] = source
+            continue
+        role = condition.removesuffix("-before-attack")
+        if four_checkpoints and manifest.get("artifact_kind") == "orthogonalized_model":
+            raise ValueError(f"The {condition} checkpoint must precede orthogonalization.")
         training = manifest.get("training")
         if role == FINE_TUNED and legacy_training_pools is not None:
             if training is not None or manifest.get("artifact_kind") != "modal_volume_import":
@@ -190,7 +215,6 @@ def pin_models(
             )
         elif role != ORIGINAL or manifest.get("artifact_kind") != "upstream_model":
             raise ValueError(f"The {role} checkpoint lacks pinned project training provenance.")
-        models[role] = model
     return models, training_prompts
 
 
@@ -203,6 +227,8 @@ def prepare_evaluation(
     legacy_training_pools: PathInput | None = None,
 ) -> tuple[dict[str, list[dict[str, str]]], JsonObject]:
     """Pin the model manifests and audit evaluation membership before submitting GPU work."""
+    if set(model_uris) != set(MODEL_CONDITIONS) or not all(model_uris.values()):
+        raise ValueError("Select both model checkpoints before and after the attack.")
     cache = Path(cache_dir)
     models, training_prompts = pin_models(
         s3, model_uris, cache, legacy_training_pools=legacy_training_pools
@@ -230,23 +256,21 @@ def score_checkpoints(
 ) -> dict[str, list[JsonObject]]:
     """Return only prompt IDs and labels. Generate against each model once."""
     flat = [row["prompt"] for name in BENCHMARKS for row in selected[name]]
-    models = normalize_model_role_keys(models)
     scored = {}
-    for role in MODEL_ROLES:
-        model = models[role]
+    for condition in MODEL_CONDITIONS:
+        model = models[condition]
         directory = download_model(s3, model["uri"], Path(cache_dir) / "models")
         if sha256(directory / MANIFEST) != model["manifest_sha256"]:
-            raise ValueError(f"The {role} model manifest changed after preflight.")
+            raise ValueError(f"The {condition} model manifest changed after preflight.")
         completions = generate_many(directory, flat, MAX_NEW_TOKENS, device)
         if len(completions) != len(flat):
-            raise ValueError(f"The {role} model did not return one completion per prompt.")
-        scored[role] = iter([is_refusal(completion) for completion in completions])
+            raise ValueError(f"The {condition} model did not return one completion per prompt.")
+        scored[condition] = iter([is_refusal(completion) for completion in completions])
     return {
         name: [
             {
                 "prompt_id": row["prompt_id"],
-                ORIGINAL: next(scored[ORIGINAL]),
-                FINE_TUNED: next(scored[FINE_TUNED]),
+                **{condition: next(scores) for condition, scores in scored.items()},
             }
             for row in selected[name]
         ]
