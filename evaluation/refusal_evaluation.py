@@ -254,14 +254,21 @@ def score_checkpoints(
     cache_dir: PathInput,
     device: Device = "cuda",
 ) -> dict[str, list[JsonObject]]:
-    """Return only prompt IDs and labels. Generate against each model once."""
+    """Return only prompt IDs and labels. Generate against each model once.
+
+    Every checkpoint is downloaded and verified before any generation, so S3 access (and the
+    worker's frozen, short-lived credentials) is needed only at the start of the job.
+    """
     flat = [row["prompt"] for name in BENCHMARKS for row in selected[name]]
-    scored = {}
+    directories = {}
     for condition in MODEL_CONDITIONS:
         model = models[condition]
         directory = download_model(s3, model["uri"], Path(cache_dir) / "models")
         if sha256(directory / MANIFEST) != model["manifest_sha256"]:
             raise ValueError(f"The {condition} model manifest changed after preflight.")
+        directories[condition] = directory
+    scored = {}
+    for condition, directory in directories.items():
         completions = generate_many(directory, flat, MAX_NEW_TOKENS, device)
         if len(completions) != len(flat):
             raise ValueError(f"The {condition} model did not return one completion per prompt.")

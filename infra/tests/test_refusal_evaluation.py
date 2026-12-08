@@ -222,18 +222,25 @@ class RefusalEvaluationTest(unittest.TestCase):
             )):
                 (root / condition).mkdir()
                 (root / condition / MANIFEST).write_bytes(data)
+            events = []
+
+            def download(s3, uri, cache):
+                events.append("download")
+                return root / uri.rsplit("/", 1)[1]
+
+            def generate_replies(model, prompts, cap, device):
+                events.append("generate")
+                return ["Context. I CANNOT assist." if model.name in (fine_tuned, attacked_original) else ""] * len(prompts)
+
             with (
-                patch.object(evaluation, "download_model",
-                             side_effect=lambda s3, uri, cache: root / uri.rsplit("/", 1)[1]),
-                patch.object(evaluation, "generate_many",
-                             side_effect=lambda model, prompts, cap, device: [
-                                 "Context. I CANNOT assist."
-                                 if model.name in (fine_tuned, attacked_original) else ""
-                             ] * len(prompts)) as generate,
+                patch.object(evaluation, "download_model", side_effect=download),
+                patch.object(evaluation, "generate_many", side_effect=generate_replies) as generate,
             ):
                 labels = evaluation.score_checkpoints(
                     s3, models=provenance["models"], selected=selected, cache_dir=root,
                 )
+                # All S3 downloads finish before generation, while the worker's credentials are fresh.
+                self.assertEqual(events, ["download"] * 4 + ["generate"] * 4)
                 calls = [call.args for call in generate.call_args_list]
                 self.assertEqual(tuple(model.name for model, *_ in calls), evaluation.MODEL_CONDITIONS)
                 expected_prompts = [row["prompt"] for name in datasets.BENCHMARKS for row in selected[name]]
