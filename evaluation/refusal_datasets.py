@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from common._types import JsonObject, PathInput
 from common.model_artifacts import MANIFEST, download_snapshot, sha256, validate_files
-from common.processed_datasets import _cached_file, _request
+from common.processed_datasets import _request, cached_file
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -95,7 +95,7 @@ def _source(name: str, cache: Path) -> tuple[Path, str, str]:
         base = f"{repository}/resolve"
     if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError(f"{name} did not resolve to an immutable source revision.")
-    local = _cached_file(f"{base}/{revision}/{filename}", cache / name / revision / filename)
+    local = cached_file(f"{base}/{revision}/{filename}", cache / name / revision / filename)
     return local, repository, revision
 
 

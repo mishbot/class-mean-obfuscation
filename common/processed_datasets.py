@@ -76,17 +76,28 @@ def _request(url: str) -> bytes:
         return response.read()
 
 
-def _cached_file(url: str, path: Path) -> Path:
+def cached_file(url: str, path: Path, expected_sha256: str | None = None) -> Path:
+    """Download ``url`` to ``path`` once, and reuse it while its checksum sidecar matches.
+
+    With ``expected_sha256``, a cached or downloaded file with another SHA-256 is never
+    returned: a stale cache is downloaded again, and a mismatched download raises ValueError
+    and leaves nothing at ``path``.
+    """
     checksum = path.with_name(path.name + ".sha256")
-    if path.is_file() and checksum.is_file() and sha256(path) == checksum.read_text():
-        return path
+    if path.is_file() and checksum.is_file():
+        cached = checksum.read_text()
+        if sha256(path) == cached and expected_sha256 in (None, cached):
+            return path
     data = _request(url)
+    digest = hashlib.sha256(data).hexdigest()
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise ValueError(f"{url} has SHA-256 {digest}; expected {expected_sha256}.")
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         stream.write(data)
     temporary.replace(path)
-    checksum.write_text(hashlib.sha256(data).hexdigest())
+    checksum.write_text(digest)
     return path
 
 
@@ -103,7 +114,7 @@ def download_sources(cache_dir: PathInput) -> list[DatasetSource]:
         files: dict[str, Path] = {}
         for filename in [*filenames, "LICENSE"]:
             try:
-                files[filename] = _cached_file(
+                files[filename] = cached_file(
                     f"https://raw.githubusercontent.com/{repository}/{revision}/{filename}",
                     cache / name / revision / filename,
                 )

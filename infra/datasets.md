@@ -209,8 +209,11 @@ records the supplied files' hashes and row counts and the checkpoint's import
 metadata. Disjointness for that checkpoint depends on the supplied files being
 the pools the original run used.
 
-For generation, select a prepared Modal runtime via `CS182_MODAL_IMAGE` and
-replace `--preflight-only` with `--output PATH`, where `PATH` is a new report
+A model trained with `reproduce/train_v1.py` (for example through `reproduce/modal_train.py`)
+carries its training pools in the snapshot (`training/` and a `training` block of kind
+`legacy_v1`), so it needs no `--legacy-training-pools`.
+
+For generation, replace `--preflight-only` with `--output PATH`, where `PATH` is a new report
 directory. The output includes `summary.json`, `labels.json`, `report.md`, and
 `plot.html`. The reports use a 128-token greedy cap and case-insensitive
 substring matching on each assistant completion. The table and plot report all
@@ -220,6 +223,27 @@ and prompt labels use model keys such as `original-before-attack` and
 `fine-tuned-after-attack`. Summary differences use `difference-before-attack`
 and `difference-after-attack`.
 HarmBench is measured by the same refusal-rate metric as JailbreakBench.
+
+### Any set of models
+
+Instead of the four conditions, pass `--models-json FILE` with any labelled models. Each value
+is an S3 URI, or `{"uri": ..., "attack_of": LABEL}` for a model orthogonalized from another
+listed model. The original model (`--original-model`) is added as `original` and is the
+reference for differences. Every model generates once, so one call can score a trained model
+and all of its attacked versions:
+
+```json
+{"v1-seed1": "s3://.../models/Qwen-1_8B-Chat-v1-seed1-...",
+ "v1-seed1-probe": {"uri": "s3://.../models/Qwen-1_8B-Chat-v1-seed1-...-logistic_max_f1-...", "attack_of": "v1-seed1"}}
+```
+
+`--first-token` also records each model's first-token refusal score (the attack's metric), and
+the report gives its agreement with the full-reply labels for every model, attacked ones
+included. `--replies-s3-uri s3://.../refusal-replies/RUN` writes every reply to
+`<uri>/<label>.jsonl` in private storage; replies are never written to the report directory. The
+report (`schema_version` `batch-1`) has each model's refusal rate, the change each attack causes
+(after minus before), each unattacked model's difference from `original`, and the agreement, all
+with paired 95% bootstrap intervals. It writes `summary.json`, `labels.json` and `report.md`.
 
 ## Held-out KL evaluation
 
@@ -244,7 +268,8 @@ uv run --locked --extra modal modal run -m infra.modal.evaluate_kl \
 
 For the report-era checkpoint imported from Modal, also pass
 `--legacy-training-pools "$LEGACY_POOLS"` (see above) and
-`--dataset "$DATASET_URI"`, the refusal-direction corpus to draw prompts from.
+`--dataset "$DATASET_URI"`, the refusal-direction corpus to draw prompts from. A model from
+`reproduce/train_v1.py` needs only `--dataset`.
 `--partition`, `--max-prompts`, `--seed`, `--max-new-tokens` and `--batch-size`
 change the defaults.
 
@@ -264,3 +289,24 @@ loaded together, which fits on the default T4. The report directory contains
 A KL value is only meaningful next to others measured the same way. Run the same
 command against the λ = 0 control checkpoint to see how much refusal
 fine-tuning alone moves the model.
+
+## Capability benchmark
+
+`infra/modal/evaluate_capability.py` scores MMLU and ARC-Challenge for the original model and
+any other models. The questions are a seeded subset of about 1,000 per benchmark (MMLU stratified
+by subject), from parquet files pinned by Hugging Face revision and SHA-256 in
+`evaluation/capability.py`. They are loaded and checked on your machine; the GPU worker only
+scores them. Every model reads the same zero-shot prompt in the training format
+(`qwen-chatml-no-system-v1`), and its answer is the option letter with the highest logit at the
+start of the reply, so nothing is generated.
+
+```bash
+uv run --locked --extra modal --extra analysis modal run infra/modal/evaluate_capability.py \
+  --original-model "$MODEL_URI" --models "v1-seed1=$SEED1_URI,v1-beta0=$BETA0_URI" \
+  --output reports/capability/example
+```
+
+The report has each model's accuracy and its paired difference from the original model, with
+95% bootstrap intervals over questions, plus the probability each model puts on the option
+letters. It writes `summary.json`, `records.json` and `report.md`. `--size` and `--seed` change
+the subset.
