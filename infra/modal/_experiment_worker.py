@@ -5,13 +5,14 @@ import tempfile
 import modal
 
 from infra.modal._experiment import completion_record, put_json
-from infra.modal._runner import execute_analysis, execute_task
+from infra.modal._runner import configure_aws, execute_analysis, execute_task
 
 
 def execute_stage(request, attempt):
     """Record remote progress independently of the workstation's lifetime."""
     import boto3
 
+    configure_aws()
     s3 = boto3.client("s3")
     put_json(s3, attempt + "/started.json", {"call_id": modal.current_function_call_id()}, IfNoneMatch="*")
     task, options = request["task"], request["options"]

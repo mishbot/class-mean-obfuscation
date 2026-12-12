@@ -28,6 +28,7 @@ spec.loader.exec_module(cache_module)
 MODAL_AVAILABLE = importlib.util.find_spec("modal") is not None
 if MODAL_AVAILABLE:
     from infra.modal import _runner as runner, collect_activations, infer, analyze_activations, seed_model
+    from infra.modal._reference import native_reference
     from infra.modal import evaluate_kl, evaluate_refusal
     from infra.modal import experiment_stage, orthogonalize_model, select_direction
 
@@ -55,14 +56,14 @@ class ModalAnalysisTest(unittest.TestCase):
         worker = MagicMock()
         app.function.return_value.return_value = worker
         credentials = {"AWS_REGION": "us-east-1"}
-        with patch.dict(os.environ, {"CS182_MODAL_IMAGE": "image", "ANALYSIS_URI": "s3://analyses/runs", "CS182_MODAL_DETACH": "1"}), \
+        with patch.dict(os.environ, {"CS182_MODAL_IMAGE": "modal-native", "ANALYSIS_URI": "s3://analyses/runs", "CS182_MODAL_DETACH": "1"}), \
                 patch.object(analyze_activations, "runtime_image", return_value="prepared") as image, \
                 patch.object(analyze_activations, "aws_environment", return_value=credentials), \
                 patch.object(analyze_activations.modal, "App", return_value=app), \
                 patch.object(analyze_activations.modal.Secret, "from_dict"), \
                 patch.object(analyze_activations.modal, "enable_output", return_value=nullcontext()):
             analyze_activations.main(run_s3_uri="s3://activations/runs/fixture", include_adversarial=True)
-        image.assert_called_once_with("image")
+        image.assert_called_once_with(native_reference())
         options = worker.remote.call_args.args[0]
         self.assertTrue(options['include_adversarial'])
         self.assertEqual(options['output_s3_uri'], 's3://analyses/runs')
@@ -94,17 +95,26 @@ class ModalAnalysisTest(unittest.TestCase):
             self.assertEqual(stdout.getvalue(), "s3://models/snapshot\n")
 
     def test_worker_uses_cpu_python_and_streams_logs(self):
-        with patch('subprocess.run') as run:
-            analyze_activations.execute_analysis(dict(run_s3_uri='s3://activations/runs/fixture',
-                                                     folds=5, include_adversarial=True))
-        command = run.call_args.args[0]
-        self.assertEqual(command[0], '/app/.venv/bin/python')
-        self.assertEqual(command[command.index('--workers') + 1], '24')
-        self.assertEqual(run.call_args.kwargs['env']['OPENBLAS_NUM_THREADS'], '1')
-        self.assertIn('--include-adversarial', command)
-        self.assertTrue(run.call_args.kwargs['check'])
-        self.assertNotIn('capture_output', run.call_args.kwargs)
-        self.assertEqual(run.call_args.kwargs['env']['VIRTUAL_ENV'], '/app/.venv')
+        exists = os.path.exists
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy), patch('subprocess.run') as run, \
+                    patch.object(runner.os.path, 'exists',
+                                 side_effect=lambda path: legacy if path == runner.LEGACY_ANALYSIS else exists(path)):
+                analyze_activations.execute_analysis(dict(run_s3_uri='s3://activations/runs/fixture',
+                                                         folds=5, include_adversarial=True))
+            command, environment = run.call_args.args[0], run.call_args.kwargs['env']
+            if legacy:
+                self.assertEqual(command[:2], ['/app/.venv/bin/python', '/app/analyze_activations.py'])
+                self.assertEqual(environment['VIRTUAL_ENV'], '/app/.venv')
+            else:
+                # The native image runs the mounted checkout's script with its own interpreter.
+                self.assertEqual(command[:2], [sys.executable, '/root/infra/scripts/analyze_activations.py'])
+                self.assertEqual(environment['PYTHONPATH'].split(os.pathsep)[0], '/root')
+            self.assertEqual(command[command.index('--workers') + 1], '24')
+            self.assertEqual(environment['OPENBLAS_NUM_THREADS'], '1')
+            self.assertIn('--include-adversarial', command)
+            self.assertTrue(run.call_args.kwargs['check'])
+            self.assertNotIn('capture_output', run.call_args.kwargs)
 
 
 class SnapshotCacheTest(unittest.TestCase):
@@ -230,6 +240,13 @@ class SnapshotCacheTest(unittest.TestCase):
 class ModalAdapterTest(unittest.TestCase):
     image = "123456789012.dkr.ecr.us-east-1.amazonaws.com/runtime:dev-test"
 
+    def setUp(self):
+        # Default to forwarded keys, whatever the developer's shell selects.
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("CS182_MODAL_ROLE_ARN", None)
+
     def session(self, token="temporary-token"):
         session = MagicMock()
         session.region_name = "us-west-2"
@@ -250,6 +267,44 @@ class ModalAdapterTest(unittest.TestCase):
         session.get_credentials.return_value = None
         with self.assertRaisesRegex(ValueError, "No AWS credentials"):
             runner.aws_environment(session)
+
+    def test_role_arn_replaces_forwarded_keys(self):
+        role = "arn:aws:iam::123456789012:role/cs182-cddr-modal-worker"
+        session = self.session()
+        with patch.dict(os.environ, {"CS182_MODAL_ROLE_ARN": role}):
+            self.assertEqual(runner.aws_environment(session), dict(
+                AWS_ROLE_ARN=role, AWS_REGION="us-west-2", AWS_DEFAULT_REGION="us-west-2"))
+        session.get_credentials.assert_not_called()
+        with patch.dict(os.environ, {"CS182_MODAL_ROLE_ARN": "cs182-cddr-modal-worker"}), \
+                self.assertRaisesRegex(ValueError, "CS182_MODAL_ROLE_ARN"):
+            runner.aws_environment(session)
+
+    def test_worker_assumes_the_role_with_modal_identity_token(self):
+        with patch.dict(os.environ, {"AWS_ROLE_ARN": "arn:aws:iam::123456789012:role/worker",
+                                     "MODAL_IDENTITY_TOKEN_FILE": "/run/modal/token"}, clear=True):
+            runner.configure_aws()
+            self.assertEqual(os.environ["AWS_WEB_IDENTITY_TOKEN_FILE"], "/run/modal/token")
+            self.assertEqual(os.environ["AWS_ROLE_SESSION_NAME"], "cs182-modal-worker")
+        with patch.dict(os.environ, {"AWS_ROLE_ARN": "arn:aws:iam::123456789012:role/worker"}, clear=True), \
+                self.assertRaisesRegex(RuntimeError, "identity token"):
+            runner.configure_aws()
+        # Forwarded keys need no setup.
+        with patch.dict(os.environ, {"AWS_ACCESS_KEY_ID": "test-access"}, clear=True):
+            runner.configure_aws()
+            self.assertNotIn("AWS_WEB_IDENTITY_TOKEN_FILE", os.environ)
+
+    def test_legacy_registry_pull_uses_local_keys_in_role_mode(self):
+        image = MagicMock()
+        for method in ("entrypoint", "run_commands", "env"):
+            getattr(image, method).return_value = image
+        role = dict(AWS_ROLE_ARN="arn:aws:iam::123456789012:role/worker", AWS_REGION="us-west-2")
+        with patch("boto3.Session", return_value=self.session()), \
+                patch.object(runner.modal.Image, "from_registry", return_value=image), \
+                patch.object(runner.modal.Secret, "from_dict", return_value="secret") as secret:
+            runner.import_runtime_image(self.image, role)
+        self.assertEqual(secret.call_args.args[0], dict(
+            AWS_ACCESS_KEY_ID="test-access", AWS_SECRET_ACCESS_KEY="test-secret",
+            AWS_SESSION_TOKEN="temporary-token", AWS_REGION="us-east-1"))
 
     def test_preparation_uses_registry_region_without_baking_local_source(self):
         values = runner.aws_environment(self.session())
@@ -347,11 +402,56 @@ class ModalAdapterTest(unittest.TestCase):
                 self.assertFalse(config["include_source"])
                 worker.remote.assert_called_once_with("infer", options)
                 app.run.assert_called_once_with(detach=True)
-        with patch.dict(os.environ, {}, clear=True):
+        # Without CS182_MODAL_IMAGE the task runs on the native image.
+        with patch.dict(os.environ, {}, clear=True), \
+                patch("boto3.Session", return_value=self.session()), \
+                patch.object(runner, "runtime_image", side_effect=ValueError("stop")) as image:
+            with self.assertRaisesRegex(ValueError, "stop"):
+                runner.run_task("infer", {"device": "auto"})
+        image.assert_called_once_with(native_reference())
+        with patch.dict(os.environ, {"CS182_MODAL_IMAGE": "runtime:latest"}):
             with self.assertRaisesRegex(ValueError, "CS182_MODAL_IMAGE"):
                 runner.run_task("infer", {"device": "auto"})
         with self.assertRaisesRegex(ValueError, "timeout"):
             runner.run_task("infer", {"device": "auto"}, timeout=0)
+
+    def test_native_workers_accept_library_packages_imported_before_the_task(self):
+        # On the native image the mounted checkout is the only copy, so this must not raise.
+        with patch.object(runner.os.path, "exists", return_value=False), \
+                patch.object(runner.os.path, "isdir", return_value=True), \
+                patch.dict(sys.modules, {"common": sys.modules.get("common") or ModuleType("common")}):
+            runner._prefer_local_sources()
+        with patch.object(runner.os.path, "exists", return_value=True), \
+                patch.object(runner.os.path, "isdir", return_value=True), \
+                patch.dict(sys.modules, {"common": ModuleType("common")}), \
+                self.assertRaisesRegex(RuntimeError, "imported before"):
+            runner._prefer_local_sources()
+
+    def test_native_image_installs_locked_dependencies_and_mounts_the_checkout(self):
+        image = MagicMock()
+        for method in ("apt_install", "uv_sync", "env", "add_local_python_source", "add_local_dir"):
+            getattr(image, method).return_value = image
+        with patch.object(runner.modal.Image, "debian_slim", return_value=image) as base:
+            self.assertIs(runner.native_image(), image)
+        base.assert_called_once_with(python_version="3.11")
+        image.uv_sync.assert_called_once_with(uv_project_dir=str(runner.ROOT), extras=["runtime", "analysis", "training"],
+                                              frozen=True, uv_version="0.10.4")
+        image.add_local_python_source.assert_called_once_with(*runner.LIBRARY_PACKAGES, "infra.modal",
+                                                              ignore=runner.SOURCE_IGNORE)
+        self.assertEqual(image.add_local_dir.call_args.args[1], "/root/infra/scripts")
+
+    def test_native_reference_builds_the_native_image_without_publishing(self):
+        image = MagicMock()
+        with patch.object(runner, "native_image", return_value=image), \
+                patch.object(runner.modal.Image, "from_name") as lookup, \
+                patch.object(runner.modal, "enable_output", return_value=nullcontext()):
+            self.assertIs(runner.runtime_image("modal-native"), image)
+            self.assertEqual(runner.prepare_runtime_image("modal-native", {}), native_reference())
+            with self.assertRaisesRegex(ValueError, "different dependency files"):
+                runner.runtime_image("modal-native:" + "0" * 32)
+        image.build.assert_called_once_with()
+        image.publish.assert_not_called()
+        lookup.assert_not_called()
 
     def test_only_local_source_tasks_upload_and_prefer_the_checkout(self):
         class StopBeforeWork(Exception):
@@ -382,6 +482,20 @@ class ModalAdapterTest(unittest.TestCase):
                     with self.assertRaises(StopBeforeWork):
                         runner.execute_task(task, {})
                 self.assertEqual(prefer.call_count, int(local))
+        # The native image already mounts every library package, for every task.
+        for task in sorted(runner.LOCAL_SOURCE_TASKS):
+            with self.subTest(task=task, image="native"):
+                app, image = MagicMock(), MagicMock()
+                app.function.return_value.return_value.remote.return_value = "done"
+                app.run.return_value = nullcontext()
+                with patch.dict(os.environ, {"CS182_MODAL_IMAGE": "modal-native"}), \
+                        patch("boto3.Session", return_value=self.session()), \
+                        patch.object(runner, "runtime_image", return_value=image), \
+                        patch.object(runner.modal, "App", return_value=app), \
+                        patch.object(runner.modal.Volume, "from_name", return_value="volume"), \
+                        patch.object(runner.modal, "enable_output", return_value=nullcontext()):
+                    self.assertEqual(runner.run_task(task, {"device": "cpu"}), "done")
+                image.add_local_python_source.assert_not_called()
 
     def test_entrypoints_forward_options_and_print_results_once(self):
         with patch.object(infer, "run_task", return_value="answer") as run, \
@@ -449,6 +563,10 @@ class ModalAdapterTest(unittest.TestCase):
             for name in runner.LIBRARY_PACKAGES:
                 os.mkdir(os.path.join(directory, name))
             path = ["/app/.venv/lib/python3.11/site-packages"]
+            # The legacy image, recognized by its analysis script (any existing file here).
+            legacy = patch.object(runner, "LEGACY_ANALYSIS", __file__)
+            legacy.start()
+            self.addCleanup(legacy.stop)
             with patch.object(runner, "LOCAL_SOURCE_ROOT", directory), \
                     patch.object(sys, "path", list(path)), \
                     patch.dict(sys.modules, {}, clear=False):
@@ -464,8 +582,8 @@ class ModalAdapterTest(unittest.TestCase):
                 runner._prefer_local_sources()
                 self.assertEqual(sys.path, path)
         self.assertEqual(runner.LOCAL_SOURCE_TASKS, {
-            "collect_activations", "compare_validation_outputs", "evaluate_kl", "evaluate_refusal",
-            "orthogonalize_model", "select_direction",
+            "collect_activations", "compare_validation_outputs", "evaluate_capability", "evaluate_kl",
+            "evaluate_refusal", "orthogonalize_model", "select_direction",
         })
 
     def test_kl_entrypoint_runs_scorer_on_gpu_and_writes_report(self):

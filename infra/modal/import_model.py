@@ -1,7 +1,7 @@
 """Copy a mounted Modal checkpoint directly to the AWS models bucket without local weights."""
 
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 import modal
 

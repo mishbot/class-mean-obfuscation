@@ -11,6 +11,9 @@ mock_provider "aws" {
   mock_resource "aws_iam_policy" {
     defaults = { arn = "arn:aws:iam::123456789012:policy/cs182-cddr-collaborator" }
   }
+  mock_resource "aws_iam_openid_connect_provider" {
+    defaults = { arn = "arn:aws:iam::123456789012:oidc-provider/oidc.modal.com" }
+  }
   mock_resource "aws_kms_key" {
     defaults = {
       arn    = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
@@ -216,5 +219,60 @@ run "persistent_resources" {
   assert {
     condition     = one(aws_budgets_budget.project.notification).threshold == 50 && one(aws_budgets_budget.project.notification).threshold_type == "PERCENTAGE" && one(aws_budgets_budget.project.notification).comparison_operator == "GREATER_THAN" && one(aws_budgets_budget.project.notification).notification_type == "ACTUAL" && one(aws_budgets_budget.project.notification).subscriber_email_addresses == toset([var.budget_email])
     error_message = "Email the configured recipient when actual spending exceeds 50% ($25)."
+  }
+}
+
+run "modal_oidc_disabled" {
+  command = plan
+
+  assert {
+    condition     = length(aws_iam_openid_connect_provider.modal) == 0 && length(aws_iam_role.modal_worker) == 0 && output.modal_worker_role_arn == null
+    error_message = "Without Modal workspace IDs, create no OIDC provider or worker role."
+  }
+}
+
+run "modal_oidc_rejects_invalid_workspaces" {
+  command = plan
+
+  variables {
+    modal_workspace_ids = ["ac-abc123", "not-a-workspace"]
+  }
+
+  expect_failures = [var.modal_workspace_ids]
+}
+
+run "modal_oidc_worker_role" {
+  command = plan
+
+  variables {
+    modal_workspace_ids = ["ac-abc123", "ac-def456"]
+  }
+
+  assert {
+    condition = (
+      aws_iam_openid_connect_provider.modal[0].url == "https://oidc.modal.com" &&
+      aws_iam_openid_connect_provider.modal[0].client_id_list == toset(["oidc.modal.com"]) &&
+      aws_iam_role.modal_worker[0].name == "cs182-cddr-modal-worker"
+    )
+    error_message = "Trust Modal's OIDC issuer with its audience, for a project-named worker role."
+  }
+
+  assert {
+    condition = one(jsondecode(aws_iam_role.modal_worker[0].assume_role_policy).Statement).Condition == {
+      StringEquals = { "oidc.modal.com:aud" = "oidc.modal.com" }
+      StringLike   = { "oidc.modal.com:sub" = ["modal:workspace_id:ac-abc123:*", "modal:workspace_id:ac-def456:*"] }
+    }
+    error_message = "Only containers in the listed Modal workspaces may assume the worker role."
+  }
+
+  assert {
+    condition = {
+      for statement in jsondecode(aws_iam_role_policy.modal_worker[0].policy).Statement :
+      statement.Sid => [toset(statement.Action), toset(flatten([statement.Resource]))]
+      } == {
+      ListProjectBuckets      = [toset(["s3:ListBucket"]), toset([for bucket in aws_s3_bucket.storage : bucket.arn])]
+      ReadWriteProjectObjects = [toset(["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]), toset([for bucket in aws_s3_bucket.storage : "${bucket.arn}/*"])]
+    }
+    error_message = "The worker role may only list, read and write objects in the project buckets."
   }
 }

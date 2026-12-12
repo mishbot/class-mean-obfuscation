@@ -4,21 +4,20 @@ This implements the interactive portion of the infrastructure plan: S3
 storage, ECR, a persistent data disk, a replaceable GPU dev server, model archival,
 single-prompt inference, CodeBuild image publishing, and dataset activation collection to S3. Managed
 batch-job infrastructure is deferred.
-For on-demand GPU tasks using the same ECR image and S3 snapshots, see
-[the Modal instructions](modal/README.md); this does not require an EC2 dev server.
-The model is `Qwen/Qwen1.5-1.8B-Chat`, revision
-`e482ee3f73c375a627a16fdf66fd0c8279743ca6`.
+For on-demand GPU tasks, see [the Modal instructions](modal/README.md); Modal builds its own
+runtime image from `uv.lock` and needs no EC2 dev server or ECR image.
+The model is ModelScope's `qwen/Qwen-1_8B-Chat` (original Qwen, loaded with its own remote code),
+at the revision pinned in `common/model_artifacts.py`.
 
 ## Prerequisites and permissions
 
 Use OpenTofu >= 1.8, AWS CLI >= 2.32.0,
 uv >= 0.10.4, Python >= 3.10, and AWS credentials in the normal CLI/SDK credential
 chain. The image pins Python
-3.11.12, PyTorch 2.6.0 with CUDA 12.4, Transformers 4.51.3, and PyArrow 19.0.1. Its CUDA wheels also
-support CPU inference; allow at least 16 GiB host RAM and several GB for downloads.
-The shared image also includes a CUDA 12.9 development toolkit and a separately
-locked cuML analysis environment. GPU hosts must meet that CUDA driver requirement;
-see [CPU analysis](analysis.md) for Modal execution and the new analyses bucket.
+3.11.12, PyTorch 2.6.0 with CUDA 12.4, Transformers 4.37.2 (the last release that runs original
+Qwen's remote code), and PyArrow 19.0.1. Its CUDA wheels also support CPU inference; allow at least
+16 GiB host RAM and several GB for downloads. See [CPU analysis](analysis.md) for Modal execution
+and the analyses bucket.
 CodeBuild builds linux/amd64 images natively; publishing needs no local Docker
 or amd64 emulation on an ARM workstation.
 
@@ -164,6 +163,30 @@ To remove a collaborator, remove their console access and MFA devices in IAM,
 remove their username from `collaborator_iam_usernames`, then review and apply
 the persistent stack again.
 
+## Give Modal workers an AWS role
+
+Modal containers can assume an S3 role through Modal's OIDC identity tokens instead
+of receiving forwarded AWS keys. Credentials then refresh during long jobs, and no
+keys leave the workstation. Add the Modal workspace IDs (`ac-...`, shown in the Modal
+dashboard's workspace settings) to `infra/persistent/operator.auto.tfvars`:
+
+```hcl
+modal_workspace_ids = ["ac-xxxxxxxx"]
+```
+
+Then plan and apply the persistent stack as above and read the role:
+
+```bash
+tofu -chdir=infra/persistent output -raw modal_worker_role_arn
+```
+
+The stack creates an IAM OIDC provider for `https://oidc.modal.com` and the role
+`<project>-modal-worker`, which containers in the listed workspaces may assume. It may
+list, read and write objects in the five project buckets, like collaborators, and
+nothing else. Each user then exports `CS182_MODAL_ROLE_ARN` with that value before
+running Modal tasks; see [AWS credentials](modal/README.md#aws-credentials). An empty
+list removes the provider and role.
+
 ## Deploy persistent resources
 
 Run from the repository root. Both stacks use separate local state files by
@@ -233,7 +256,7 @@ revision, sizes, and SHA-256 checksums. The final stdout line is the S3 model UR
 upload progress goes to stderr. Default URI:
 
 ```text
-s3://BUCKET/models/Qwen1.5-1.8B-Chat/e482ee3f73c375a627a16fdf66fd0c8279743ca6
+s3://BUCKET/models/Qwen-1_8B-Chat/8ccdac8e9f629044d6ac33d81d0a4f08bf6d7954
 ```
 
 Published prefixes are immutable by convention and the seed script refuses to
@@ -335,7 +358,7 @@ compute a different tag when pulling it:
 REGION=us-east-1
 REPOSITORY=ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/cs182-cddr-runtime
 IMAGE_TAG=dev-abcdef0 # Replace with the tag printed by the build script.
-MODEL_URI=s3://BUCKET/models/Qwen1.5-1.8B-Chat/e482ee3f73c375a627a16fdf66fd0c8279743ca6
+MODEL_URI=s3://BUCKET/models/Qwen-1_8B-Chat/8ccdac8e9f629044d6ac33d81d0a4f08bf6d7954
 aws ecr get-login-password --region "$REGION" |
   docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
 docker pull "$REPOSITORY:$IMAGE_TAG"
@@ -362,13 +385,8 @@ CPU and FP32. To check CPU fallback, omit `--gpus all` and pass `--device cpu`.
 `--device cuda` explicitly fails if the GPU is unavailable. `--cache-dir` changes
 the local cache path. Use `--help` for either Python CLI without loading the model.
 
-The pinned checkpoint disables sliding-window attention but retains a window
-length in its config. Transformers 4.51.3 incorrectly warns based on that unused
-length. Both inference and activation collection clear it in memory before
-model construction when `use_sliding_window=false`; explicitly enabled windows
-are preserved. Snapshot files and checksums are unchanged. SDPA remains the
-default supported backend on CPU and T4; the separate FlashAttention-2 package
-is unnecessary for this fix.
+Original Qwen's remote code runs with flash attention turned off (`use_flash_attn=False`), so
+the FlashAttention package is not needed.
 
 ## Collect activations
 
@@ -624,7 +642,7 @@ and **$8/month** for its 100 GiB root disk. With 100 GB of activations, both dis
 and a server running continuously, the example is roughly **$13.22/day**, plus
 ECR, requests, and transfer. Rates and availability vary; these are estimates.
 
-Implementation references: [model metadata and chat usage](https://huggingface.co/Qwen/Qwen1.5-1.8B-Chat),
+Implementation references: [model metadata and chat usage](https://modelscope.cn/models/qwen/Qwen-1_8B-Chat),
 [AWS DLAMI public parameter](https://docs.aws.amazon.com/dlami/latest/devguide/aws-deep-learning-x86-gpu-pytorch-2.5-ubuntu-22-04.html),
 [PyTorch version/CUDA combinations](https://pytorch.org/get-started/previous-versions/),
 and [NVIDIA Docker runtime configuration](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html).
