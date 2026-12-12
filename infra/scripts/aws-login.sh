@@ -12,12 +12,12 @@ _cs182_aws_login() {
     return 1
   fi
   version=$(aws --version 2>&1) || return 1
-  if [[ ! $version =~ aws-cli/([0-9]+)\.([0-9]+)\. ]]; then
+  # Parse with sed rather than BASH_REMATCH, which zsh does not set.
+  read -r major minor <<< "$(printf '%s\n' "$version" | sed -nE 's#^aws-cli/([0-9]+)\.([0-9]+)\..*#\1 \2#p')"
+  if [[ -z $major || -z $minor ]]; then
     echo "Could not determine AWS CLI version: $version" >&2
     return 1
   fi
-  major=${BASH_REMATCH[1]}
-  minor=${BASH_REMATCH[2]}
   if (( major < 2 || (major == 2 && minor < 32) )); then
     echo "AWS CLI >= 2.32.0 is required for aws login; found: $version" >&2
     return 1
