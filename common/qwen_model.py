@@ -37,6 +37,8 @@ PROMPT_FORMATS: dict[str, str | None] = {
 }
 # Every format above ends with these tokens, after the user's prompt.
 END_OF_INSTRUCTION = "<|im_end|>\n<|im_start|>assistant\n"
+# Qwen Chat's refusal tokens "I" and "As" (Arditi et al., App. B), for the first-token refusal score.
+REFUSAL_TOKEN_IDS = (40, 2121)
 
 
 def load_tokenizer(model_dir: PathInput) -> PreTrainedTokenizer:

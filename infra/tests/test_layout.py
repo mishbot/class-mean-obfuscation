@@ -35,9 +35,9 @@ class LayoutTest(unittest.TestCase):
                             self.assertIn(name, allowed)
 
     def test_infra_no_longer_imports_the_flat_package(self):
-        # Catches code from branches that were not rewritten with migrate_layout_imports.py.
+        # Catches code from old branches that still import the pre-split cs182_project package.
         for path in sorted(INFRA.rglob("*.py")):
-            if path.name == "migrate_layout_imports.py" or "__pycache__" in path.parts:
+            if "__pycache__" in path.parts:
                 continue
             for name, _ in _imports(path):
                 with self.subTest(file=str(path.relative_to(INFRA)), name=name):

@@ -150,7 +150,7 @@ def main():
             writer = csv.DictWriter(output, fieldnames=["kind", "step", "metric", "value"])
             writer.writeheader()
             writer.writerows(csv_rows(train, evaluations))
-        stem.with_suffix(".html").write_text(figure.to_html(include_plotlyjs=True), encoding="utf-8")
+        stem.with_suffix(".html").write_text(figure.to_html(include_plotlyjs="cdn"), encoding="utf-8")
         write_fig_from_object_sync([{"fig": figure, "path": stem.with_suffix(".png"),
                                      "opts": {"format": "png", "scale": 2}}], kopts={"mathjax": False})
         for suffix in (".png", ".html", ".csv"):

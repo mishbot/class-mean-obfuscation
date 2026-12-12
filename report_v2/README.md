@@ -108,8 +108,8 @@ direction in v1. An attacker who accepts more damage to harmless outputs is outs
 | `fine-tuned-all-layers-validation-comparison.tex` | Replies of v1 before and after the r = 24 attack, 5 harmful and 5 harmless prompts | `infra/modal/compare_validation_outputs.py` |
 | `experiments.json`, `experiments/` | S3 URIs and full records of every experiment (v1, the ablation and the original model) and the two no-system collections | `infra/scripts/run_qwen_experiment.py` |
 
-The plot scripts also write interactive HTML files. They are left out here because each one embeds
-plotly.js (4.7 MB); run the script again to get them.
+The plot scripts and the held-out refusal reports also write interactive HTML files, which load
+plotly.js from its CDN. They are left out here; run the script again to get them.
 
 ## Where the runs and models are
 

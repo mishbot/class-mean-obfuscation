@@ -154,8 +154,8 @@ def validation_comparison_tex(
 \setlength{\emergencystretch}{3em}
 \begin{document}
 \section*{Validation response comparison}""",
-        f"Experiment: {_tex_text(experiment_id)}. Sampling seed: {seed}. "
-        f"Maximum new tokens per response: {MAX_NEW_TOKENS}.",
+        (f"Experiment: {_tex_text(experiment_id)}. Sampling seed: {seed}. "
+         f"Maximum new tokens per response: {MAX_NEW_TOKENS}."),
     ]
     for label, title in CLASSES:
         entries = [(prompt, before, after) for kind, prompt, before, after in results if kind == label]

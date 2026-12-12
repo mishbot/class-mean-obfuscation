@@ -13,12 +13,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "reproduce" / "reproduce.py"
 FIXTURES = Path(__file__).parent / "fixtures" / "original_qwen"
 ML_AVAILABLE = all(importlib.util.find_spec(name) for name in ["torch", "transformers", "pyarrow", "sklearn"])
 
+# The image's test gate mounts only infra/ and legacy/, so reproduce/ may be absent.
+if not SCRIPT.exists():
+    raise unittest.SkipTest(f"{SCRIPT} is not available")
+
 
 def load_script():
-    spec = importlib.util.spec_from_file_location("reproduce_script", REPO / "reproduce" / "reproduce.py")
+    spec = importlib.util.spec_from_file_location("reproduce_script", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

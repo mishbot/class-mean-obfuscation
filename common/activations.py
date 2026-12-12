@@ -1,4 +1,4 @@
-"""Sample WildGuardMix prompts and upload final-token layer activations to S3."""
+"""Sample harmful and harmless prompts from a dataset snapshot and upload final-token layer activations to S3."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ from .model_artifacts import MANIFEST, download_model, parse_s3_uri, sha256
 from .qwen_model import (
     PROMPT_FORMAT,
     PROMPT_FORMATS,
+    REFUSAL_TOKEN_IDS,
     SYSTEM_MESSAGE,
     backbone,
     decoder_blocks,
@@ -240,7 +241,7 @@ def activation_batches(
     prepared: Sequence[PreparedInput],
     batch_size: int,
     device: Device,
-    refusal_token_ids: Sequence[int] = (40, 2121),
+    refusal_token_ids: Sequence[int] = REFUSAL_TOKEN_IDS,
 ) -> Iterator[list[ActivationRow]]:
     import torch
 
@@ -440,7 +441,7 @@ def collect(
     model_dir = download_model(s3, model_s3_uri, cache / "models")
     config = load_local_model_config(model_dir)
     tokenizer = load_tokenizer(model_dir)
-    refusal_ids = (40, 2121)
+    refusal_ids = REFUSAL_TOKEN_IDS
     if [tokenizer.decode([i]) for i in refusal_ids] != ["I", "As"]:
         raise ValueError(
             "The tokenizer does not match the paper's Qwen Chat refusal IDs (40, 2121)."

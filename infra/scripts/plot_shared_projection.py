@@ -155,7 +155,7 @@ def main():
             writer.writeheader()
             writer.writerows({key: result[key] if key != "panel" else result["title"]
                               for key in ("panel", "gap", "separation", "mean_norm")} for result in results)
-        stem.with_suffix(".html").write_text(figure.to_html(include_plotlyjs=True), encoding="utf-8")
+        stem.with_suffix(".html").write_text(figure.to_html(include_plotlyjs="cdn"), encoding="utf-8")
         write_fig_from_object_sync([{"fig": figure, "path": stem.with_suffix(".png"),
                                      "opts": {"format": "png", "scale": 2}}], kopts={"mathjax": False})
         for output_path in (stem.with_suffix(".png"), stem.with_suffix(".html"), stem.with_suffix(".csv"), statistics):
