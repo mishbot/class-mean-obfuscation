@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run Qwen collection → analysis → mean-difference orthogonalization → collection → analysis.
 
-Requires a published ECR runtime built from the original-Qwen code and a seeded
-refusal-direction corpus. Use --seed-model and --partition-dataset for first-time setup.
+Runs on the native Modal image built from this checkout (or a legacy ECR image named by
+CS182_MODAL_IMAGE) and needs a seeded refusal-direction corpus. Use --seed-model and --partition-dataset for first-time setup.
 Use --model-s3-uri to start from an imported or fine-tuned Qwen snapshot.
 """
 
@@ -25,7 +25,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from infra.modal._experiment import STAGES, atomic_save
-from attack.analysis_directions import DEFAULT_RHAT, RHAT_CHOICES
+from infra.modal._reference import NATIVE, pin_native
+from attack.analysis_directions import DEFAULT_RHAT, RHAT_CHOICES, rhat_choice
+from attack.weight_orthogonalization import parse_blocks
 from attack.direction_selection import SELECTION_SELECTORS
 from common.model_artifacts import parse_s3_uri
 from common.qwen_model import PROMPT_FORMAT, PROMPT_FORMATS
@@ -42,7 +44,8 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 CONFIGURATION_KEYS = ("dataset", "sample_size", "seed", "batch_size", "max_input_tokens", "folds",
                       "include_adversarial", "project", "region", "modal_profile",
                       "partition_s3_uri", "seed_model", "partition_dataset", "model_s3_uri", "rhat",
-                      "direction_analysis_s3_uri", "prompt_format")
+                      "direction_analysis_s3_uri", "prompt_format", "induce_norm_reference",
+                      "orthogonalize_blocks", "keep_embedding")
 
 
 def restore_configuration(parser, args):
@@ -68,8 +71,11 @@ def restore_configuration(parser, args):
             saved.setdefault("rhat", DEFAULT_RHAT)
             # ... and took their direction from their own analysis.
             saved.setdefault("direction_analysis_s3_uri", None)
-            # ... and the default prompt format.
+            # ... and the default prompt format, unscaled induce scores and every block.
             saved.setdefault("prompt_format", PROMPT_FORMAT)
+            saved.setdefault("induce_norm_reference", None)
+            saved.setdefault("orthogonalize_blocks", None)
+            saved.setdefault("keep_embedding", False)
         if state.get("schema_version") == 2 and (not isinstance(saved, dict)
                 or any(key not in saved for key in CONFIGURATION_KEYS)):
             raise ValueError("Checkpoint is missing its saved configuration")
@@ -140,11 +146,21 @@ def main():
                         help="Take the removed direction from this completed analysis, typically of "
                              "another model (for example the original model), instead of this "
                              "experiment's own analysis")
-    parser.add_argument("--rhat", choices=RHAT_CHOICES, default=DEFAULT_RHAT,
+    parser.add_argument("--rhat", type=rhat_choice, default=DEFAULT_RHAT, metavar="SELECTOR",
                         help="Direction removed by the attack (default: %(default)s, the analysis's best "
                              "midpoint-F1 layer below its late-layer cutoff; "
-                             "diff_of_means_max_f1_all_layers drops the cutoff; arditi_selection and "
-                             "arditi_selection_all_layers add a direction_selection stage)")
+                             "diff_of_means_max_f1_all_layers drops the cutoff; diff_of_means_residual<N> "
+                             "takes residual index N; arditi_selection and arditi_selection_all_layers add "
+                             f"a direction_selection stage). Choices: {', '.join(RHAT_CHOICES)}")
+    parser.add_argument("--induce-norm-reference",
+                        help="With an Arditi selection rule: rescale each candidate to the norm of the "
+                             "same candidate in this other selection (normally the original model's "
+                             "manifest.json) before the induce test")
+    parser.add_argument("--orthogonalize-blocks", type=parse_blocks, metavar="BLOCKS",
+                        help="Edit only these zero-based blocks, for example 20-23; also leaves the "
+                             "token embedding unedited unless --keep-embedding")
+    parser.add_argument("--keep-embedding", action="store_true",
+                        help="With --orthogonalize-blocks, still edit the token embedding")
     parser.add_argument("--prompt-format", choices=sorted(PROMPT_FORMATS), default=PROMPT_FORMAT,
                         help="Chat template for collection and direction selection (default: %(default)s); "
                              "qwen-chatml-no-system-v1 is the legacy v1 model's training format. A "
@@ -179,6 +195,9 @@ def main():
             parser.error(str(error))
         # One spelling per analysis, so a resume compares equal to the saved configuration.
         args.direction_analysis_s3_uri = f"s3://{bucket}/{prefix}"
+    if args.orthogonalize_blocks:
+        # A list, as the saved JSON configuration holds it, so a resume compares equal.
+        args.orthogonalize_blocks = list(args.orthogonalize_blocks)
     restored = restore_configuration(parser, args)
     if args.model_s3_uri and args.seed_model:
         parser.error("--model-s3-uri selects an existing snapshot; omit --seed-model")
@@ -193,6 +212,15 @@ def main():
         parser.error("--partition-dataset publishes the default partition; use it separately from --partition-s3-uri")
     if args.direction_analysis_s3_uri and args.rhat in SELECTION_SELECTORS:
         parser.error("--direction-analysis-s3-uri applies to analysis selectors, not selection rules")
+    if args.induce_norm_reference:
+        if args.rhat not in SELECTION_SELECTORS:
+            parser.error("--induce-norm-reference applies to Arditi selection rules")
+        try:
+            parse_s3_uri(args.induce_norm_reference)
+        except ValueError as error:
+            parser.error(str(error))
+    if args.keep_embedding and not args.orthogonalize_blocks:
+        parser.error("--keep-embedding applies with --orthogonalize-blocks")
 
     env = dict(os.environ)
     env.setdefault("AWS_PROFILE", "cs182-tools")
@@ -348,7 +376,7 @@ def main():
                 command.extend(["--model-s3-uri", args.model_s3_uri])
             discovered = run(command)
             if args.dry_run:
-                values = ["ECR_REPOSITORY:IMAGE_TAG", args.model_s3_uri or "s3://MODELS_BUCKET/models/Qwen-1_8B-Chat/REVISION",
+                values = [NATIVE, args.model_s3_uri or "s3://MODELS_BUCKET/models/Qwen-1_8B-Chat/REVISION",
                           f"s3://DATASETS_BUCKET/datasets/{args.dataset}/REVISION", environment["OUTPUT_URI"],
                           environment["ANALYSIS_URI"], environment["TRAINING_STATS_URI"]]
             else:
@@ -362,6 +390,8 @@ def main():
             raise ValueError(f"Discovered model does not match the checkpoint path role {role}.")
         remember("original_model", env["MODEL_URI"])
         remember("dataset", env["DATASET_URI"])
+        # Pin the native image to its dependency files, so a resume cannot change them.
+        env["CS182_MODAL_IMAGE"] = pin_native(env["CS182_MODAL_IMAGE"])
         remember("runtime_image", env["CS182_MODAL_IMAGE"])
         if args.partition_s3_uri:
             remember("partition", args.partition_s3_uri)
@@ -400,7 +430,10 @@ def main():
                                 sample_size=args.sample_size, validation_sample_size=64, seed=args.seed,
                                 batch_size=32, max_input_tokens=args.max_input_tokens,
                                 include_final_residual=True, prompt_format=args.prompt_format,
-                                device="auto"),
+                                device="auto",
+                                # Only when set, so older requests keep their fingerprints.
+                                **({"induce_norm_reference": args.induce_norm_reference}
+                                   if args.induce_norm_reference else {})),
                            f"{env['ANALYSIS_URI']}/selections/MODEL/SELECTION/manifest.json", "/manifest.json")
             source = dict(selection_s3_uri=chosen)
         else:
@@ -410,6 +443,11 @@ def main():
             else:
                 source = dict(analysis_s3_uri=original_report.rsplit("/", 1)[0])
         print(f"\n=== Orthogonalize using direction {args.rhat} ===", flush=True)
+        if args.orthogonalize_blocks:
+            # Only when set, so older requests keep their fingerprints.
+            source["blocks"] = list(args.orthogonalize_blocks)
+            if not args.keep_embedding:
+                source["include_embedding"] = False
         edited = stage("orthogonalized_model", "orthogonalize_model",
                        dict(model_s3_uri=env["MODEL_URI"], **source, rhat=args.rhat, device="auto"),
                        "s3://MODELS_BUCKET/models/ORTHOGONALIZED_MODEL")

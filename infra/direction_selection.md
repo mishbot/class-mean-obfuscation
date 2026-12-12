@@ -58,6 +58,14 @@ Adapted from [andyrdt/refusal_direction at 9d852fae](https://github.com/andyrdt/
    to the earliest position, then the lowest residual index. If nothing survives, the rule is
    recorded as invalid and orthogonalization with it fails.
 
+**Rescaled induce test.** The induce score adds the raw class-mean difference, so a model whose
+class means were pulled together gets tiny candidates that cannot induce refusal at any
+direction. With `--induce-norm-reference SELECTION_MANIFEST_URI` (normally the original model's
+selection), each candidate is first rescaled to the norm of the reference's candidate at the same
+position and residual index. Bypass and KL do not change, since ablation normalizes the
+direction. The selection records the reference and every scale factor, and attacked models made
+from it are named `-rescaled`. Old selections without stored norms still work as references.
+
 Ablation hooks project the direction out of the outputs of the token embedding and every
 attention and MLP output projection: exactly the modules weight orthogonalization edits, so
 each bypass score measures the weight edit that would ship. Tests check this against the
@@ -67,13 +75,13 @@ edited weights and against Arditi et al.'s hook placement.
 
 - Right padding with the last real tokens gathered per prompt (equivalent under rotary positions).
 - The default prompt format keeps the repository's system message ("You are a helpful
-  assistant."). That is the format `defense/training.py` trains with and the one activation
-  collection, analysis and evaluation use, so candidates are estimated and scored on the
-  inputs the defense was optimized on and the attack is judged on.
-  `--prompt-format qwen-chatml-no-system-v1` reproduces the reference's template and the
-  format the legacy v1 checkpoint was trained with; for v1, run a standalone selection with
-  it as a control. `run_qwen_experiment.py --prompt-format` sets the format of collection and
-  selection together. The end-of-instruction tokens are the same in both.
+  assistant."), which activation collection, analysis and evaluation also use, so candidates
+  are estimated and scored on the inputs the attack is judged on.
+  `--prompt-format qwen-chatml-no-system-v1` reproduces the reference's template, which is also
+  the format every trained model (`legacy/v1/`, through `reproduce/train_v1.py`) was trained
+  with; run a standalone selection with it as a control. `run_qwen_experiment.py --prompt-format`
+  sets the format of collection and selection together. The end-of-instruction tokens are the
+  same in both.
 - Only plain instructions: adversarial (jailbreak) rows are excluded, as the reference and the
   analysis selectors' `non_adversarial` group do. With the default corpus every row is plain.
 - An extra candidate at `r = L` (the input of the final norm), which the reference never
@@ -83,7 +91,7 @@ edited weights and against Arditi et al.'s hook placement.
 
 ## Run
 
-Standalone, for iteration (runs the checkout's library code on the prepared image):
+Standalone, for iteration:
 
 ```bash
 uv run --locked --extra modal modal run infra/modal/select_direction.py \
@@ -98,10 +106,9 @@ The selection is published under `ANALYSIS_URI/selections/MODEL_SHA16/SELECTION_
 `report.html`. `manifest.json` is written last.
 
 In an experiment, `--rhat arditi_selection` or `arditi_selection_all_layers` adds a
-`direction_selection` stage between the original analysis and orthogonalization. Every
-non-default `--rhat` in an experiment runs the image's own code, so it needs a runtime image
-built from a commit that includes this code. Image preparation rejects images built before
-direction selection or direction transfer (adapter version v4):
+`direction_selection` stage between the original analysis and orthogonalization. On the native
+Modal image every stage runs this checkout's code; on a legacy ECR image, every non-default
+`--rhat` needs an image built from a commit that includes this code:
 
 ```bash
 uv run --locked --extra modal python infra/scripts/run_qwen_experiment.py \
@@ -134,9 +141,26 @@ uv run --locked --extra modal python infra/scripts/run_qwen_experiment.py \
 ```
 
 It works with the analysis selectors (`--rhat diff_of_means_max_f1`,
-`diff_of_means_max_f1_all_layers` or `logistic_max_f1`). The wrapper checks that the
+`diff_of_means_max_f1_all_layers`, `logistic_max_f1` or `diff_of_means_residual<N>`). The wrapper checks that the
 analysis exists before the first stage. The summary table and the comparison report name
 the source model.
+
+Two more experiment options:
+
+- `--induce-norm-reference ORIGINAL_SELECTION_MANIFEST_URI`, with an Arditi rule, runs the
+  rescaled induce test described above.
+- `--orthogonalize-blocks 20-23` edits only those blocks (and not the token embedding, unless
+  `--keep-embedding`). With `--rhat diff_of_means_residual24` it removes the direction of the
+  last block's output from the blocks the defense leaves free:
+
+```bash
+uv run --locked --extra modal python infra/scripts/run_qwen_experiment.py \
+  --model-s3-uri "$FINE_TUNED_URI" --rhat diff_of_means_residual24 --orthogonalize-blocks 20-23 \
+  --results-file reports/activations/fine-tuned-experiment-blocks20-23.json
+```
+
+Both options enter an experiment's stage requests only when set, so existing checkpoints keep
+their fingerprints and still resume.
 
 Compare variants and plot the candidate scores:
 

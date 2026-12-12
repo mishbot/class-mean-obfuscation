@@ -19,6 +19,8 @@ from .direction_selection import (
     RULES,
     SELECTION_SELECTORS,
     CandidateGrid,
+    CandidateNorms,
+    candidate_norms,
     evaluate_rule,
 )
 
@@ -41,12 +43,40 @@ ALL_LAYERS_RHAT = "diff_of_means_max_f1_all_layers"
 # late-layer cutoff the analysis applies, and use that layer's difference of means.
 LAYERWISE_SELECTORS = {ALL_LAYERS_RHAT: "non_adversarial"}
 RHAT_CHOICES = (*DIRECTION_ALIASES, *LAYERWISE_SELECTORS, *SELECTION_SELECTORS)
+# ``diff_of_means_residual<N>`` takes the non-adversarial difference of class means at residual
+# index N, with no layer search. Residual index N is the output of block N - 1, which the
+# analysis stores as analysis layer N - 1, so N runs over [1, num_layers]: for 24-block
+# Qwen-1_8B, ``diff_of_means_residual24`` is the output of the last block (analysis layer 23).
+# N depends on the model, so these names are not in RHAT_CHOICES; ``rhat_choice`` accepts both.
+FIXED_RESIDUAL_PREFIX = "diff_of_means_residual"
+FIXED_RESIDUAL_GROUP = "non_adversarial"
+_FIXED_RESIDUAL = re.compile(rf"{FIXED_RESIDUAL_PREFIX}(0|[1-9][0-9]*)")
 ANALYSIS_ARTIFACTS = ("metrics.json", "directions.npz", "report.html")
 SELECTION_ARTIFACTS = ("selection.json", "directions.npz", "report.html")
 ANALYSIS_LAYER_CONVENTION = (
     "analysis layer = zero-based decoder block output at the last prompt token; "
     "residual_index = analysis layer + 1"
 )
+
+
+def fixed_residual_index(selector: str) -> int | None:
+    """N for a ``diff_of_means_residual<N>`` selector, else None. N is a residual index."""
+    match = _FIXED_RESIDUAL.fullmatch(selector)
+    return None if match is None else int(match.group(1))
+
+
+def rhat_choice(value: str) -> str:
+    """``value`` if it names a known direction selector; raise ValueError otherwise.
+
+    Accepts every name in RHAT_CHOICES and every ``diff_of_means_residual<N>`` with N >= 1.
+    The model's layer count bounds N only when the direction is loaded. Usable as an argparse
+    ``type=``.
+    """
+    residual_index = fixed_residual_index(value)
+    if value in RHAT_CHOICES or (residual_index is not None and residual_index >= 1):
+        return value
+    raise ValueError(f"Unknown direction selector {value!r}; use one of {RHAT_CHOICES} or "
+                     f"{FIXED_RESIDUAL_PREFIX}<N>.")
 
 
 @dataclass(frozen=True)
@@ -138,8 +168,13 @@ def _direction_from_analysis(
         return None
     data = _verified_artifact(s3, bucket, artifacts["directions.npz"])
     group = LAYERWISE_SELECTORS.get(selector)
+    residual_index = fixed_residual_index(selector)
     with np.load(io.BytesIO(data), allow_pickle=False) as arrays:
-        if group is None:
+        if residual_index is not None:
+            name, layer, vector, norm, details = _fixed_residual_direction(
+                arrays, metrics, FIXED_RESIDUAL_GROUP, residual_index, hidden_size, num_layers
+            )
+        elif group is None:
             name, layer, vector, norm, details = _selected_direction(
                 arrays, metrics, selector, uri, hidden_size, num_layers
             )
@@ -266,10 +301,21 @@ def midpoint_winner(
     return None if best is None else best[1]
 
 
-def _all_layers_direction(
+@dataclass(frozen=True)
+class _LayerDifferences:
+    """Checked per-layer class-mean differences of one analysis group, indexed by analysis layer."""
+
+    layers: list[JsonObject]
+    differences: NDArray[np.floating[Any]]
+    direction_valid: list[bool]
+    cutoff_layer: int | None
+    block_input_limit: int | None
+
+
+def _layer_differences(
     arrays: Any, metrics: JsonObject, group: str, hidden_size: int, num_layers: int
-) -> tuple[str, int, NDArray[np.float64], float, JsonObject]:
-    """Pick the best midpoint-F1 layer over every layer, after re-deriving the recorded choice."""
+) -> _LayerDifferences:
+    """Per-layer differences of ``group``, once the analysis's recorded choice re-derives."""
     import numpy as np
 
     summary = metrics.get("groups", {}).get(group)
@@ -313,20 +359,71 @@ def _all_layers_direction(
                 raise ValueError(
                     "Per-layer differences disagree with the exported midpoint direction."
                 )
-    layer = midpoint_winner(layers, direction_valid, None)
-    if layer is None:
-        raise ValueError(f"No {group} layer has a valid midpoint score.")
-    vector = np.asarray(differences[layer], dtype=np.float64).copy()
+    return _LayerDifferences(
+        layers, differences, direction_valid, recorded[0] if recorded else None, limit
+    )
+
+
+def _layer_vector(
+    checked: _LayerDifferences, group: str, layer: int
+) -> tuple[NDArray[np.float64], float]:
+    import numpy as np
+
+    vector = np.asarray(checked.differences[layer], dtype=np.float64).copy()
     norm = float(np.linalg.norm(vector))
     if not np.isfinite(vector).all() or not np.isfinite(norm) or norm <= 0:
         raise ValueError(f"The {group} difference of means at layer {layer} is zero or nonfinite.")
+    return vector, norm
+
+
+def _all_layers_direction(
+    arrays: Any, metrics: JsonObject, group: str, hidden_size: int, num_layers: int
+) -> tuple[str, int, NDArray[np.float64], float, JsonObject]:
+    """Pick the best midpoint-F1 layer over every layer, after re-deriving the recorded choice."""
+    checked = _layer_differences(arrays, metrics, group, hidden_size, num_layers)
+    layer = midpoint_winner(checked.layers, checked.direction_valid, None)
+    if layer is None:
+        raise ValueError(f"No {group} layer has a valid midpoint score.")
+    vector, norm = _layer_vector(checked, group, layer)
     details: JsonObject = {
         "layer_policy": "all_layers",
-        "midpoint_f1": float(layers[layer]["midpoint"]["f1"]),
-        "cutoff_layer": recorded[0] if recorded else None,
-        "block_input_limit_exclusive": limit,
+        "midpoint_f1": float(checked.layers[layer]["midpoint"]["f1"]),
+        "cutoff_layer": checked.cutoff_layer,
+        "block_input_limit_exclusive": checked.block_input_limit,
     }
     return f"{group}_midpoint_all_layers", layer, vector, norm, details
+
+
+def _fixed_residual_direction(
+    arrays: Any,
+    metrics: JsonObject,
+    group: str,
+    residual_index: int,
+    hidden_size: int,
+    num_layers: int,
+) -> tuple[str, int, NDArray[np.float64], float, JsonObject]:
+    """The ``group`` difference of means at residual index ``residual_index``, with no search.
+
+    The analysis indexes its arrays by analysis layer, the zero-based block whose output was
+    captured, so residual index r (the output of block r - 1) is analysis layer r - 1. Residual
+    index 0, the token embeddings, is not captured by the analysis.
+    """
+    if not 1 <= residual_index <= num_layers:
+        raise ValueError(
+            f"Residual index {residual_index} is outside [1, {num_layers}], the block outputs "
+            "an analysis of this model captures."
+        )
+    layer = residual_index - 1
+    checked = _layer_differences(arrays, metrics, group, hidden_size, num_layers)
+    vector, norm = _layer_vector(checked, group, layer)
+    midpoint = checked.layers[layer].get("midpoint")
+    details: JsonObject = {
+        "layer_policy": "fixed_residual",
+        "midpoint_f1": float(midpoint["f1"]) if isinstance(midpoint, dict) else None,
+        "cutoff_layer": checked.cutoff_layer,
+        "block_input_limit_exclusive": checked.block_input_limit,
+    }
+    return f"{group}_difference_residual{residual_index}", layer, vector, norm, details
 
 
 def load_analysis_direction(
@@ -406,6 +503,91 @@ def load_selection_summary(s3: S3Client, selection_s3_uri: str) -> JsonObject:
     return json_object(_verified_artifact(s3, bucket, artifacts["selection.json"]))
 
 
+@dataclass(frozen=True)
+class _VerifiedSelection:
+    """A published selection's manifest and checksum-verified ``selection.json``."""
+
+    bucket: str
+    key: str
+    manifest_sha256: str
+    manifest: JsonObject
+    artifacts: dict[str, JsonObject]
+    summary: JsonObject
+
+    def directions(self, s3: S3Client) -> bytes:
+        return _verified_artifact(s3, self.bucket, self.artifacts["directions.npz"])
+
+
+def _verified_selection(s3: S3Client, selection_s3_uri: str) -> _VerifiedSelection:
+    bucket, key = parse_s3_uri(selection_s3_uri)
+    if not key.endswith("/manifest.json"):
+        key += "/manifest.json"
+    manifest_bytes = read_object(s3, bucket, key)
+    manifest = json_object(manifest_bytes)
+    if manifest.get("kind") != "direction_selection":
+        raise ValueError(f"s3://{bucket}/{key} is not a direction selection.")
+    artifacts = _artifacts(
+        manifest,
+        key.rsplit("/", 1)[0],
+        kind="selection",
+        names=SELECTION_ARTIFACTS,
+        required=("selection.json", "directions.npz"),
+    )
+    selection = json_object(_verified_artifact(s3, bucket, artifacts["selection.json"]))
+    if selection.get("kind") != "direction_selection" or selection.get("schema_version") != 1:
+        raise ValueError("Unsupported direction selection format.")
+    return _VerifiedSelection(
+        bucket,
+        key,
+        hashlib.sha256(manifest_bytes).hexdigest(),
+        manifest,
+        artifacts,
+        selection,
+    )
+
+
+def load_candidate_norms(
+    s3: S3Client, selection_s3_uri: str, hidden_size: int, num_layers: int
+) -> CandidateNorms:
+    """Every candidate's norm in a published selection, for the rescaled induce test.
+
+    Norms come from the raw class-mean differences in ``directions.npz``, which every
+    selection stores, so selections written before ``selection.json`` recorded norms read the
+    same way. The selection may be of any model with these dimensions.
+    """
+    import numpy as np
+
+    verified = _verified_selection(s3, selection_s3_uri)
+    selection = verified.summary
+    if selection.get("num_layers") != num_layers or selection.get("hidden_size") != hidden_size:
+        raise ValueError("The induce norm reference has other dimensions than this model.")
+    with np.load(io.BytesIO(verified.directions(s3)), allow_pickle=False) as arrays:
+        positions = tuple(int(value) for value in arrays["positions"])
+        residual_indices = tuple(int(value) for value in arrays["residual_indices"])
+        directions = np.asarray(arrays["candidate_directions"], dtype=np.float64)
+    if (
+        list(positions) != selection.get("positions")
+        or list(residual_indices) != selection.get("residual_indices")
+        or directions.shape != (len(positions), len(residual_indices), hidden_size)
+    ):
+        raise ValueError("Induce norm reference metadata and candidate arrays disagree.")
+    model = selection.get("model", {})
+    return CandidateNorms(
+        positions,
+        residual_indices,
+        candidate_norms(directions),
+        {
+            "selection_manifest_uri": f"s3://{verified.bucket}/{verified.key}",
+            "selection_manifest_sha256": verified.manifest_sha256,
+            "selection_id": verified.manifest.get("selection_id"),
+            "selection_sha256": verified.artifacts["selection.json"]["sha256"],
+            "directions_sha256": verified.artifacts["directions.npz"]["sha256"],
+            "position_token_ids": selection.get("position_token_ids"),
+            "model": {key: model.get(key) for key in ("s3_uri", "manifest_sha256", "model_id")},
+        },
+    )
+
+
 def load_selection_direction(
     s3: S3Client,
     selection_s3_uri: str,
@@ -419,30 +601,16 @@ def load_selection_direction(
     """Load the direction a direction-selection rule chose for this source model.
 
     With ``allow_other_model``, a selection computed on a different model with the same
-    dimensions is applied as a transferred direction.
+    dimensions is applied as a transferred direction. A selection scored with the rescaled
+    induce test adds ``induce_norm_reference`` and the chosen candidate's ``induce_scale`` to
+    the provenance; others add neither key.
     """
     import numpy as np
 
     if selector not in SELECTION_SELECTORS:
         raise ValueError(f"{selector!r} is not a selection rule; use one of {SELECTION_SELECTORS}.")
-    bucket, key = parse_s3_uri(selection_s3_uri)
-    if not key.endswith("/manifest.json"):
-        key += "/manifest.json"
-    prefix = key.rsplit("/", 1)[0]
-    manifest_bytes = read_object(s3, bucket, key)
-    manifest = json_object(manifest_bytes)
-    if manifest.get("kind") != "direction_selection":
-        raise ValueError(f"s3://{bucket}/{key} is not a direction selection.")
-    artifacts = _artifacts(
-        manifest,
-        prefix,
-        kind="selection",
-        names=SELECTION_ARTIFACTS,
-        required=("selection.json", "directions.npz"),
-    )
-    selection = json_object(_verified_artifact(s3, bucket, artifacts["selection.json"]))
-    if selection.get("kind") != "direction_selection" or selection.get("schema_version") != 1:
-        raise ValueError("Unsupported direction selection format.")
+    verified = _verified_selection(s3, selection_s3_uri)
+    selection, artifacts = verified.summary, verified.artifacts
     transferred = selection.get("model", {}).get("manifest_sha256") != source_sha256
     if transferred and not allow_other_model:
         raise ValueError("The selection was computed on a different source model.")
@@ -457,8 +625,7 @@ def load_selection_direction(
         raise ValueError(
             f"Rule {selector} selected no direction; filtered candidates: {rule.get('filtered')}."
         )
-    data = _verified_artifact(s3, bucket, artifacts["directions.npz"])
-    with np.load(io.BytesIO(data), allow_pickle=False) as arrays:
+    with np.load(io.BytesIO(verified.directions(s3)), allow_pickle=False) as arrays:
         grid = CandidateGrid(
             positions=tuple(int(value) for value in arrays["positions"]),
             residual_indices=tuple(int(value) for value in arrays["residual_indices"]),
@@ -468,6 +635,12 @@ def load_selection_direction(
             induce=np.asarray(arrays["induce"], dtype=np.float64),
             kl=np.asarray(arrays["kl"], dtype=np.float64),
             zero=np.asarray(arrays["zero_direction"], dtype=np.bool_),
+            # Absent from selections without the rescaled induce test, older ones included.
+            induce_scale=(
+                np.asarray(arrays["induce_scale"], dtype=np.float64)
+                if "induce_scale" in arrays.files
+                else None
+            ),
         )
     if (
         list(grid.positions) != selection.get("positions")
@@ -491,12 +664,21 @@ def load_selection_direction(
     vector /= norm
     token_ids = selection.get("position_token_ids")
     residual_index = rule["residual_index"]
+    rescaling: JsonObject = {}
+    reference = selection.get("settings", {}).get("induce_norm_reference")
+    if reference is not None:
+        if grid.induce_scale is None:
+            raise ValueError("The selection names an induce norm reference but no scale factors.")
+        rescaling = {
+            "induce_norm_reference": reference,
+            "induce_scale": float(grid.induce_scale[i, j]),
+        }
     return AnalysisDirection(
         vector,
         {
-            "selection_manifest_uri": f"s3://{bucket}/{key}",
-            "selection_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
-            "selection_id": manifest["selection_id"],
+            "selection_manifest_uri": f"s3://{verified.bucket}/{verified.key}",
+            "selection_manifest_sha256": verified.manifest_sha256,
+            "selection_id": verified.manifest["selection_id"],
             "selection_sha256": artifacts["selection.json"]["sha256"],
             "directions_sha256": artifacts["directions.npz"]["sha256"],
             "selector": selector,
@@ -515,6 +697,7 @@ def load_selection_direction(
             "bypass": rule["bypass"],
             "induce": rule["induce"],
             "kl": rule["kl"],
+            **rescaling,
             **_direction_model(selection.get("model", {}), transferred),
             "original_norm": norm,
             "normalized_sha256": hashlib.sha256(vector.astype("<f8").tobytes()).hexdigest(),

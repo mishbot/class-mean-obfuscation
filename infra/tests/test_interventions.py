@@ -140,6 +140,47 @@ class DirectionalAblationTest(unittest.TestCase):
                     pass
         self.assertEqual(hook_count(self.model), 0)
 
+    def test_block_limited_hooks_match_block_limited_orthogonalization(self):
+        model, _ = scaled_qwen(biases=True)
+        batch = encode(self.tokenizer, PROMPTS)
+        for blocks, include_embedding in (([1], False), ([0], True), (None, False)):
+            with self.subTest(blocks=blocks, include_embedding=include_embedding):
+                edited = copy.deepcopy(model)
+                orthogonalize_weights(edited, self.direction.numpy(), blocks=blocks,
+                                      include_embedding=include_embedding)
+                with interventions.directional_ablation(model, self.direction, blocks=blocks,
+                                                        include_embedding=include_embedding):
+                    hooked = full_logits(model, batch)
+                torch.testing.assert_close(hooked, full_logits(edited, batch), atol=1e-5, rtol=0)
+                self.assertGreater((hooked - full_logits(model, batch)).abs().max(), 0.1)
+        self.assertEqual(hook_count(model), 0)
+
+    def test_block_limited_ablation_hooks_only_the_named_writers(self):
+        with interventions.directional_ablation(self.model, self.direction, blocks=[1], include_embedding=False):
+            hooked = {name for name, module in self.model.named_modules() if module._forward_hooks}
+        self.assertEqual(hooked, {"transformer.h.1.attn.c_proj", "transformer.h.1.mlp.c_proj"})
+        with interventions.directional_ablation(self.model, self.direction, blocks=[0]):
+            hooked = {name for name, module in self.model.named_modules() if module._forward_hooks}
+        self.assertEqual(hooked, {"transformer.wte", "transformer.h.0.attn.c_proj", "transformer.h.0.mlp.c_proj"})
+        # Residuals before the first edited block are untouched, to the bit.
+        plain = interventions.residual_activations(self.model, self.batch, [0, 1, 2], 5)
+        with interventions.directional_ablation(self.model, self.direction, blocks=[1], include_embedding=False):
+            ablated = interventions.residual_activations(self.model, self.batch, [0, 1, 2], 5)
+        self.assertTrue(torch.equal(ablated[:, :, :2], plain[:, :, :2]))
+        self.assertGreater((ablated[:, :, 2] - plain[:, :, 2]).abs().max(), 0.1)
+
+    def test_block_indices_are_checked(self):
+        self.assertEqual(interventions.resolve_blocks([3, np.int64(1)], 4), (1, 3))
+        self.assertIsNone(interventions.resolve_blocks(None, 4))
+        for bad in ([], [2], [-1], [0, 0], [True], [1.0]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                with interventions.directional_ablation(self.model, self.direction, blocks=bad):
+                    pass
+        self.assertEqual(hook_count(self.model), 0)
+        self.assertEqual(interventions.writer_block("transformer.h.12.mlp.c_proj.bias"), 12)
+        with self.assertRaises(ValueError):
+            interventions.writer_block("transformer.wte.weight")
+
 
 @unittest.skipUnless(AVAILABLE, "Requires the runtime extra")
 class ActivationAdditionTest(unittest.TestCase):

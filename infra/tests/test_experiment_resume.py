@@ -318,6 +318,16 @@ class ArtifactValidationTest(unittest.TestCase):
                                {**manifest, "direction": {**manifest["direction"], **change}})
                 with self.assertRaisesRegex(ValueError, "Orthogonalized model provenance differs"):
                     state.validate_result(self.s3, request, "s3://models/edited")
+        # Block limits must match: an old model without them matches only an unlimited request.
+        state.put_json(self.s3, "s3://models/edited/artifact-manifest.json", manifest)
+        limited = dict(request, options={**options, "blocks": [20, 21, 22, 23], "include_embedding": False})
+        with self.assertRaisesRegex(ValueError, "edits other blocks"):
+            state.validate_result(self.s3, limited, "s3://models/edited")
+        state.put_json(self.s3, "s3://models/edited/artifact-manifest.json",
+                       {**manifest, "transformation": {"blocks": [20, 21, 22, 23], "include_embedding": False}})
+        self.assertEqual(state.validate_result(self.s3, limited, "s3://models/edited"), "s3://models/edited")
+        with self.assertRaisesRegex(ValueError, "edits other blocks"):
+            state.validate_result(self.s3, request, "s3://models/edited")
 
     def test_pinned_document_cannot_silently_change(self):
         pins = {}
@@ -527,6 +537,31 @@ class CheckpointTest(unittest.TestCase):
                 "rhat": "arditi_selection", "device": "auto"})
             commands.clear()
             self.assertEqual(self.invoke(["--resume", str(path)], self.fake_execute(commands)), 0)
+
+    def test_attack_options_reach_their_stages_only_when_set_and_are_fixed_on_resume(self):
+        reference = "s3://analyses/runs/selections/original/selection/manifest.json"
+        with tempfile.TemporaryDirectory() as directory:
+            default, limited = Path(directory) / "default.json", Path(directory) / "limited.json"
+            self.assertEqual(self.invoke(["--results-file", str(default), "--rhat", "arditi_selection"],
+                                         self.fake_execute([])), 0)
+            saved = json.loads(default.read_text())
+            # Unset options leave the requests, and so existing fingerprints, unchanged.
+            self.assertNotIn("induce_norm_reference", saved["stages"]["direction_selection"]["options"])
+            self.assertNotIn("blocks", saved["stages"]["orthogonalized_model"]["options"])
+            self.assertEqual(self.invoke(["--results-file", str(limited), "--rhat", "arditi_selection",
+                                          "--induce-norm-reference", reference, "--orthogonalize-blocks", "20-23"],
+                                         self.fake_execute([])), 0)
+            saved = json.loads(limited.read_text())
+            self.assertEqual(saved["stages"]["direction_selection"]["options"]["induce_norm_reference"], reference)
+            edit = saved["stages"]["orthogonalized_model"]["options"]
+            self.assertEqual((edit["blocks"], edit["include_embedding"]), ([20, 21, 22, 23], False))
+            self.assertEqual(self.invoke(["--resume", str(limited), "--orthogonalize-blocks", "20-23"],
+                                         self.fake_execute([])), 0)
+            with self.assertRaises(SystemExit):
+                self.invoke(["--resume", str(limited), "--orthogonalize-blocks", "21-23"], self.fake_execute([]))
+        for arguments in (["--induce-norm-reference", reference], ["--keep-embedding"]):
+            with self.subTest(arguments=arguments), self.assertRaises(SystemExit):
+                self.invoke(arguments, self.fake_execute([]))
 
     def test_prompt_format_reaches_collection_and_selection_and_is_fixed_on_resume(self):
         with tempfile.TemporaryDirectory() as directory:

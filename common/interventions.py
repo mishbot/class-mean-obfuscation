@@ -14,7 +14,9 @@ right, as ``common.activations`` pads them; the last real token of row ``b`` is 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+import operator
+import re
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -31,7 +33,7 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
     from torch import Tensor
-    from torch.nn import Module
+    from torch.nn import Linear, Module
     from torch.utils.hooks import RemovableHandle
     from transformers import PreTrainedModel
 
@@ -90,17 +92,65 @@ def _remove(handles: list[RemovableHandle]) -> None:
         handle.remove()
 
 
+_WRITER_BLOCK = re.compile(r"transformer\.h\.(\d+)\.")
+
+
+def resolve_blocks(blocks: Iterable[int] | None, num_layers: int) -> tuple[int, ...] | None:
+    """Sorted decoder-block indices, each in ``[0, num_layers)``; ``None`` means every block.
+
+    Blocks are zero-based: block ``k`` reads residual index ``k`` and writes residual index
+    ``k + 1``. An empty, repeated, non-integer or out-of-range index raises ValueError.
+    """
+    if blocks is None:
+        return None
+    values = list(blocks)
+    if not values or any(isinstance(value, bool) for value in values):
+        raise ValueError("Expected a nonempty sequence of integer block indices.")
+    try:
+        indices = [operator.index(value) for value in values]
+    except TypeError as error:
+        raise ValueError("Expected a nonempty sequence of integer block indices.") from error
+    if len(set(indices)) != len(indices) or any(not 0 <= i < num_layers for i in indices):
+        raise ValueError(f"Block indices must be distinct and lie in [0, {num_layers}).")
+    return tuple(sorted(indices))
+
+
+def writer_block(name: str) -> int:
+    """The decoder-block index in a ``transformer.h.{i}.`` parameter or module name."""
+    match = _WRITER_BLOCK.match(name)
+    if match is None:
+        raise ValueError(f"{name!r} is not inside a decoder block.")
+    return int(match.group(1))
+
+
+def block_writers(
+    model: PreTrainedModel, blocks: Iterable[int] | None = None
+) -> list[tuple[str, Linear]]:
+    """The attention/MLP output projections of decoder blocks ``blocks`` (every block if None)."""
+    writers = residual_writers(model)
+    selected = resolve_blocks(blocks, len(decoder_blocks(backbone(model))))
+    if selected is None:
+        return writers
+    return [(name, module) for name, module in writers if writer_block(name) in selected]
+
+
 @contextmanager
 def directional_ablation(
-    model: PreTrainedModel, direction: Tensor | NDArray[np.floating[Any]]
+    model: PreTrainedModel,
+    direction: Tensor | NDArray[np.floating[Any]],
+    *,
+    blocks: Iterable[int] | None = None,
+    include_embedding: bool = True,
 ) -> Iterator[None]:
-    """Project ``direction`` out of every residual-stream write while the context is open.
+    """Project ``direction`` out of residual-stream writes while the context is open.
 
     Output hooks on the token embedding and on every attention/MLP output projection apply
     ``x -= (x . r) r`` with ``r = direction / (||direction|| + 1e-8)``, in float32, cast back
     to the output dtype. These are the modules ``orthogonalize_weights`` edits, so the forward
-    pass matches the weight-orthogonalized model. A caller that passes ``inputs_embeds``
-    bypasses the embedding hook.
+    pass matches the weight-orthogonalized model given the same ``blocks`` and
+    ``include_embedding``. ``blocks`` limits the projection hooks to those decoder blocks
+    (zero-based; ``None`` is every block); ``include_embedding=False`` leaves the token
+    embedding alone. A caller that passes ``inputs_embeds`` bypasses the embedding hook.
     """
     import torch
 
@@ -114,8 +164,8 @@ def directional_ablation(
         values = output.float()
         return (values - (values @ unit).unsqueeze(-1) * unit).to(output.dtype)
 
-    modules: list[Module] = [token_embeddings(model)]
-    modules.extend(module for _, module in residual_writers(model))
+    modules: list[Module] = [token_embeddings(model)] if include_embedding else []
+    modules.extend(module for _, module in block_writers(model, blocks))
     handles: list[RemovableHandle] = []
     try:
         for module in modules:

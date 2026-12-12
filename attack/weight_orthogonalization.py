@@ -8,11 +8,13 @@ import re
 import shutil
 import tempfile
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from common._model_config import load_local_model_config
 from common._types import Device, JsonObject, PathInput
+from common.interventions import block_writers, resolve_blocks
 from common.model_artifacts import (
     MANIFEST,
     download_model,
@@ -21,7 +23,7 @@ from common.model_artifacts import (
     sha256,
     validate_manifest,
 )
-from common.qwen_model import load_model, output_head, residual_writers, token_embeddings
+from common.qwen_model import load_model, output_head, token_embeddings
 
 from .analysis_directions import (
     DEFAULT_RHAT,
@@ -73,10 +75,22 @@ def project_weight(
             view.copy_((values - update).to(dtype=weight.dtype))
 
 
-def orthogonalize_weights(model: PreTrainedModel, direction: NDArray[np.float64]) -> JsonObject:
-    """Change only embedding/attention-output/MLP-output writers; preserve any tied LM head."""
+def orthogonalize_weights(
+    model: PreTrainedModel,
+    direction: NDArray[np.float64],
+    *,
+    blocks: Iterable[int] | None = None,
+    include_embedding: bool = True,
+) -> JsonObject:
+    """Change only embedding/attention-output/MLP-output writers; preserve any tied LM head.
+
+    ``blocks`` limits the edit to those decoder blocks' output projections and biases
+    (zero-based block indices; ``None`` is every block), and ``include_embedding=False``
+    leaves ``transformer.wte`` unchanged. Parameters outside the edit stay bit-identical.
+    """
     import torch
 
+    selected = resolve_blocks(blocks, model.config.num_hidden_layers)
     embedding_module = token_embeddings(model)
     head = output_head(model)
     rhat = torch.as_tensor(direction, dtype=torch.float32, device=embedding_module.weight.device)
@@ -96,9 +110,11 @@ def orthogonalize_weights(model: PreTrainedModel, direction: NDArray[np.float64]
     # A checkpoint can request tying even if the two Parameter objects were untied externally.
     # Disable it during serialization too, so reload cannot replace the preserved LM head.
     model.config.tie_word_embeddings = False
-    writers: list[tuple[str, Tensor, bool]] = [("transformer.wte.weight", embeddings, True)]
+    writers: list[tuple[str, Tensor, bool]] = (
+        [("transformer.wte.weight", embeddings, True)] if include_embedding else []
+    )
     biases: list[tuple[str, Tensor]] = []
-    for prefix, module in residual_writers(model):
+    for prefix, module in block_writers(model, selected):
         writers.append((prefix + ".weight", module.weight, False))
         if module.bias is not None:
             biases.append((prefix + ".bias", module.bias))
@@ -130,9 +146,59 @@ def orthogonalize_weights(model: PreTrainedModel, direction: NDArray[np.float64]
         "method": "residual_writer_rank_one_orthogonalization",
         "compute_dtype": "float32",
         "modified_parameters": modified,
+        # None: every decoder block. Otherwise the zero-based blocks whose writers were edited.
+        "blocks": None if selected is None else list(selected),
+        "include_embedding": include_embedding,
         "lm_head_untied": tied,
         "positional_embeddings": "No learned additive position matrix: original Qwen uses RoPE; rotary parameters unchanged.",
     }
+
+
+def _block_ranges(blocks: tuple[int, ...]) -> str:
+    """``(20, 21, 22, 23)`` -> ``"20-23"``; ``(1, 3, 4)`` -> ``"1_3-4"``."""
+    runs: list[list[int]] = []
+    for block in blocks:
+        if runs and block == runs[-1][1] + 1:
+            runs[-1][1] = block
+        else:
+            runs.append([block, block])
+    return "_".join(str(start) if start == end else f"{start}-{end}" for start, end in runs)
+
+
+def parse_blocks(text: str) -> tuple[int, ...]:
+    """Parse ``"20-23"`` or ``"1,3-4"`` (inclusive ranges) into sorted block indices.
+
+    For command-line options; ``resolve_blocks`` still checks the indices against the model.
+    """
+    blocks: list[int] = []
+    for part in text.split(","):
+        match = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+)\s*)?", part)
+        if match is None:
+            raise ValueError(f"Expected block indices like '20-23' or '1,3-4', not {text!r}.")
+        start, end = int(match.group(1)), int(match.group(2) or match.group(1))
+        if end < start:
+            raise ValueError(f"Block range {part.strip()!r} runs backwards.")
+        blocks.extend(range(start, end + 1))
+    if len(set(blocks)) != len(blocks):
+        raise ValueError(f"Block indices repeat in {text!r}.")
+    return tuple(sorted(blocks))
+
+
+def variant_suffix(
+    blocks: tuple[int, ...] | None, include_embedding: bool, *, rescaled: bool = False
+) -> str:
+    """Name suffix that marks a non-default attack, or ``""`` for the default one.
+
+    ``-rescaled``: the direction came from a selection scored with the rescaled induce test.
+    ``-blocks20-23``: only those decoder blocks were edited. ``-noembed``: the token
+    embedding was left unchanged.
+    """
+    parts = ["rescaled"] if rescaled else []
+    if blocks is not None:
+        parts.append(f"blocks{_block_ranges(blocks)}")
+    if not include_embedding:
+        parts.append("noembed")
+    return "".join(f"-{part}" for part in parts)
 
 
 def publish_model(
@@ -167,10 +233,17 @@ def orthogonalize_model(
     selection_s3_uri: str | None = None,
     rhat: str = DEFAULT_RHAT,
     allow_other_model: bool = False,
+    blocks: Iterable[int] | None = None,
+    include_embedding: bool = True,
     device: Device = "auto",
     cache_dir: PathInput = "/cache",
 ) -> str:
-    """Derive a model using a matching analysis or direction selection; return its S3 URI."""
+    """Derive a model using a matching analysis or direction selection; return its S3 URI.
+
+    ``blocks`` and ``include_embedding`` limit which writers are edited, as in
+    ``orthogonalize_weights``; the published name then carries ``variant_suffix``, and the
+    provenance records both under ``transformation``.
+    """
     if device not in {"auto", "cpu", "cuda"}:
         raise ValueError("Device must be auto, cpu, or cuda.")
     if selection_s3_uri and (analysis_s3_uri or analysis_root_s3_uri):
@@ -190,6 +263,8 @@ def orthogonalize_model(
     config_data = json_object(config_bytes)
     if config_data.get("model_type") != "qwen" or config_data.get("quantization_config"):
         raise ValueError("Expected an unquantized original Qwen causal language model.")
+    # Check the blocks before any download, so a bad request fails fast.
+    selected_blocks = resolve_blocks(blocks, config_data["num_hidden_layers"])
     if selection_s3_uri:
         selected = load_selection_direction(
             s3,
@@ -223,12 +298,19 @@ def orthogonalize_model(
         raise ValueError("Source model manifest changed during direction selection.")
     config = load_local_model_config(directory)
     model = load_model(directory, resolved_device, config=config, preserve_dtype=True)
-    transformation = orthogonalize_weights(model, selected.vector)
+    transformation = orthogonalize_weights(
+        model, selected.vector, blocks=selected_blocks, include_embedding=include_embedding
+    )
     cast("Module", model).to("cpu")
     identifier = uuid.uuid4().hex
     source_name = str(source.get("model_id", "Qwen-1_8B-Chat")).rsplit("/", 1)[-1]
     source_name = re.sub(r"[^A-Za-z0-9_.-]", "_", source_name).lstrip("._-")
-    name = f"{source_name}-{rhat}-{identifier}"
+    suffix = variant_suffix(
+        selected_blocks,
+        include_embedding,
+        rescaled=selected.provenance.get("induce_norm_reference") is not None,
+    )
+    name = f"{source_name}-{rhat}{suffix}-{identifier}"
     with tempfile.TemporaryDirectory(prefix="cs182-orthogonalized-") as temporary:
         output = Path(temporary)
         model.save_pretrained(output, safe_serialization=True, max_shard_size="2GB")
