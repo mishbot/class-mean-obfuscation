@@ -65,11 +65,37 @@ uv run --locked --extra runtime --extra analysis python reproduce/reproduce.py a
 uv run --locked --extra runtime --extra analysis python reproduce/reproduce.py table
 ```
 
-`train_v1.py` options: `--lam-max 0` trains the λ = 0 control, `--seed N` uses another seed, and
-`--dry-run` checks the training loop in 20 steps. Each run gets its own folder (`v1-lambda0`,
-`v1-seedN`, `v1-dry-run`) and never replaces v1. To add a run to the table, attack it under its own
-label, for example
-`reproduce.py attack --label lambda0 --model-dir reproduce/out/train/v1-lambda0/merged`.
+`train_v1.py` options: `--lam-max`, `--alpha` and `--refuse-weight` set the weights of the
+class-mean, retention and refusal losses (v1: 1, 1 and 1; `--lam-max 0` is the λ = 0 control and
+`--refuse-weight 0` drops the refusal loss), `--seed N` uses another seed, and `--dry-run` checks the
+training loop in 20 steps. Each run gets its own folder (`v1-lambda0`, `v1-seedN`, `v1-beta0`,
+`v1-dry-run`) and never replaces v1. To add a run to the table, attack it under its own label, for
+example `reproduce.py attack --label lambda0 --model-dir reproduce/out/train/v1-lambda0/merged`.
+
+A finished run also writes `merged/training/`: `training.json` (the run's configuration,
+environment, and its two training pools with their hashes), the pools, `summary.json`,
+`metrics.jsonl` and `training_prompts.json`. They stay with the weights when the model is published.
+
+## Train new configurations
+
+[`modal_train.py`](modal_train.py) trains one configuration with `train_v1.py` on Modal, in v1's
+environment, then publishes the merged weights and their training record to the project's models
+bucket as `Qwen-1_8B-Chat-<run-name>-<uuid>`. It prints the S3 URI last. It needs the project's
+AWS login (`source infra/scripts/aws-login.sh`); with `CS182_MODAL_ROLE_ARN` set, publishing uses
+the Modal OIDC role instead of forwarded keys.
+
+```bash
+uv run --locked --extra modal modal run reproduce/modal_train.py --seed 1
+uv run --locked --extra modal modal run reproduce/modal_train.py --lam-max 0 --seed 1
+uv run --locked --extra modal modal run reproduce/modal_train.py --refuse-weight 0
+uv run --locked --extra modal modal run reproduce/modal_train.py --dry-run --no-publish
+```
+
+Unset weights and the seed keep v1's values. Training runs on an A100 80GB by default, as v1 did
+(the λ = 0 ablation ran on an H200); `--gpu` changes it. Outputs stay on the `cs182-reproduce`
+Volume under `out/train/<run-name>/`, and a finished run is not trained again.
+[`publish_trained.py`](publish_trained.py) does the publishing step and also works locally for a
+run in `reproduce/out/train/`.
 
 ## Requirements
 

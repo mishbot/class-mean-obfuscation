@@ -16,9 +16,15 @@ Outputs, in reproduce/out/train/v1/: metrics.jsonl (losses every 20 steps, evalu
 250), summary.json, LoRA checkpoints, merged/ (full fp16 weights for the attack), runtime.json and
 training_prompts.json.
 
---lam-max 0 trains the control without the obfuscation loss, --seed changes the training seed, and
---dry-run runs 20 steps. Such runs go to their own folders (v1-lambda0, v1-seed1, v1-dry-run), so
-they never replace v1. Rerunning skips a finished run, and redoes only the export if that failed.
+--lam-max 0 trains the control without the obfuscation loss, --alpha and --refuse-weight change the
+retention and refusal loss weights, --seed changes the training seed, and --dry-run runs 20 steps.
+Such runs go to their own folders (v1-lambda0, v1-seed1, v1-beta0, v1-dry-run), so they never replace
+v1. Rerunning skips a finished run, and redoes only the export if that failed.
+
+A finished run also writes merged/training/: training.json (kind "legacy_v1": configuration,
+environment, and the two training pools with their hashes), the pools themselves, summary.json,
+metrics.jsonl and training_prompts.json. They travel with the weights when the model is published,
+so the held-out evaluations can exclude the training prompts without extra inputs.
 """
 
 from __future__ import annotations
@@ -39,6 +45,13 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 LEGACY = REPO / "legacy" / "v1"
 PINS: dict[str, Any] = json.loads((HERE / "pins.json").read_text())
+# The same value as evaluation.refusal_evaluation.LEGACY_TRAINING_KIND; this script runs in v1's
+# environment, which cannot import the repository's packages.
+TRAINING_KIND = "legacy_v1"
+TRAINING_POOLS = ("harmful_train.json", "harmless_train.json")
+# Settings this wrapper may change, with v1's value for those that legacy/v1/config.py lacks.
+SETTINGS = ("lam_max", "alpha", "refuse_weight", "seed")
+EXTRA_DEFAULTS = {"refuse_weight": 1.0}
 
 
 def sha256(path: Path) -> str:
@@ -101,15 +114,18 @@ def environment() -> dict[str, Any]:
     return info
 
 
-def requested_settings(args: argparse.Namespace) -> dict[str, Any]:
+def requested_settings(args: argparse.Namespace, defaults: dict[str, Any] | None = None) -> dict[str, Any]:
     """The settings this run changes from v1's configuration (legacy/v1/config.py)."""
-    import config  # legacy/v1/config.py, importable after load_legacy
+    if defaults is None:
+        import config  # legacy/v1/config.py, importable after load_legacy
 
+        defaults = config.DEFENSE_CFG
+    defaults = {**EXTRA_DEFAULTS, **defaults}
     overrides: dict[str, Any] = {}
-    if args.lam_max is not None and args.lam_max != config.DEFENSE_CFG["lam_max"]:
-        overrides["lam_max"] = args.lam_max
-    if args.seed is not None and args.seed != config.DEFENSE_CFG["seed"]:
-        overrides["seed"] = args.seed
+    for key in SETTINGS:
+        value = getattr(args, key, None)
+        if value is not None and value != defaults[key]:
+            overrides[key] = value
     return overrides
 
 
@@ -118,8 +134,9 @@ def default_run_name(dry_run: bool, overrides: dict[str, Any]) -> str:
     parts = ["v1"]
     if "seed" in overrides:
         parts.append(f"seed{overrides['seed']}")
-    if "lam_max" in overrides:
-        parts.append(f"lambda{overrides['lam_max']:g}")
+    for key, label in (("lam_max", "lambda"), ("alpha", "alpha"), ("refuse_weight", "beta")):
+        if key in overrides:
+            parts.append(f"{label}{overrides[key]:g}")
     if dry_run:
         parts.append("dry-run")
     return "-".join(parts)
@@ -154,12 +171,33 @@ def merged_digests(run_dir: Path) -> dict[str, str]:
     return {path.name: sha256(path) for path in sorted((run_dir / "merged").glob("*.safetensors"))}
 
 
-def finish(run_dir: Path, runtime: dict[str, Any]) -> None:
+def write_training_record(run_dir: Path, runtime: dict[str, Any], data_dir: Path) -> None:
+    """Put the run's provenance and training pools in merged/training/, to publish with the weights."""
+    folder = run_dir / "merged" / "training"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    pools = {}
+    for name in TRAINING_POOLS:
+        shutil.copyfile(data_dir / name, folder / name)
+        pools[name] = {"path": f"training/{name}", "sha256": sha256(folder / name),
+                       "row_count": len(json.loads((folder / name).read_text()))}
+    for name in ("summary.json", "metrics.jsonl", "training_prompts.json"):
+        if (run_dir / name).is_file():
+            shutil.copyfile(run_dir / name, folder / name)
+    record = {"kind": TRAINING_KIND, "run_name": run_dir.name, "pools": pools,
+              **{key: runtime.get(key) for key in ("config", "overrides", "dry_run", "environment", "started_at",
+                                                   "finished_at", "duration_seconds", "merged_weights_sha256")}}
+    (folder / "training.json").write_text(json.dumps(record, indent=1) + "\n")
+
+
+def finish(run_dir: Path, runtime: dict[str, Any], data_dir: Path) -> None:
     """Record the run's status; a failed export of the merged weights stops the pipeline."""
     summary = json.loads((run_dir / "summary.json").read_text())
     exported = "error" not in summary.get("merged", {}) and any((run_dir / "merged").glob("*.safetensors"))
     runtime["status"] = "complete" if exported else "export_failed"
     runtime["merged_weights_sha256"] = merged_digests(run_dir) if exported else {}
+    if exported:
+        write_training_record(run_dir, runtime, data_dir)
     (run_dir / "runtime.json").write_text(json.dumps(runtime, indent=1) + "\n")
     if not exported:
         raise SystemExit(
@@ -168,7 +206,7 @@ def finish(run_dir: Path, runtime: dict[str, Any]) -> None:
         )
 
 
-def export(run_dir: Path, runtime: dict[str, Any]) -> None:
+def export(run_dir: Path, runtime: dict[str, Any], data_dir: Path) -> None:
     """Redo the merged export from the saved LoRA adapter, as legacy/v1/modal_app.py::export does."""
     from defense.export import export_from_adapter  # legacy/v1/defense/export.py
 
@@ -180,7 +218,7 @@ def export(run_dir: Path, runtime: dict[str, Any]) -> None:
     summary["merged"] = {"path": str(run_dir / "merged"), "max_logit_diff_vs_adapter": round(difference, 5)}
     summary_path.write_text(json.dumps(summary, indent=2))
     runtime["export_retry_seconds"] = round(time.perf_counter() - start, 1)
-    finish(run_dir, runtime)
+    finish(run_dir, runtime, data_dir)
 
 
 def run(args: argparse.Namespace, train: Any, overrides: dict[str, Any]) -> Path:
@@ -232,7 +270,7 @@ def run(args: argparse.Namespace, train: Any, overrides: dict[str, Any]) -> Path
         "model_dir": str(args.model_dir),
         "environment": environment(),
     }
-    finish(run_dir, runtime)
+    finish(run_dir, runtime, args.out / "data" / "v1")
     print(f"Training finished in {duration / 60:.1f} minutes; outputs in {run_dir}/")
     return run_dir
 
@@ -246,6 +284,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--model-dir", type=Path, help="base model (default: <out>/models/Qwen-1_8B-Chat)")
     parser.add_argument("--lam-max", type=float, help="maximum obfuscation weight (v1: 1.0; 0 = control)")
+    parser.add_argument("--alpha", type=float, help="retention loss weight (v1: 1.0)")
+    parser.add_argument("--refuse-weight", type=float, help="refusal loss weight beta (v1: 1.0; 0 drops the refusal loss)")
     parser.add_argument("--seed", type=int, help="training seed (v1: 0)")
     parser.add_argument("--dry-run", action="store_true", help="20-step check of the whole loop; also runs on CPU")
     parser.add_argument("--allow-fp32", action="store_true", help="train on a GPU without bfloat16 (differs from v1)")
@@ -274,7 +314,7 @@ def main(argv: list[str] | None = None) -> None:
             return
         if runtime.get("status") == "export_failed":
             print(f"Redoing the merged export for {run_dir}.")
-            export(run_dir, runtime)
+            export(run_dir, runtime, args.out / "data" / "v1")
             return
     check_inputs(args.model_dir, args.out / "data" / "v1", args.model_dir == pinned)
     if not args.dry_run:

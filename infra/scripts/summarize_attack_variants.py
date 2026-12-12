@@ -18,10 +18,7 @@ import sys
 
 from attack.activation_report import download_analysis_plot_artifacts
 from common.report_paths import MODEL_LABELS, direction_source_label, model_role
-from defense.training import DEFAULTS
-
-# The class-mean loss covers hidden_states[0 .. L - k], i.e. residual indices 0 .. L - k.
-UNOBFUSCATED_LAYERS = DEFAULTS["k"]
+from defense import UNOBFUSCATED_LAYERS
 
 
 def refusal_rates(metrics):
