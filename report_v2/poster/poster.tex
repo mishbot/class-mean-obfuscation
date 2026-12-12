@@ -1,0 +1,366 @@
+% Poster: 48 x 36 in (121.92 x 91.44 cm), landscape.
+%
+% Compile from this folder:  tectonic poster.tex   (or pdfLaTeX on Overleaf).
+% Logos: logos/berkeley.png (the seal, transparent corners) and logos/eecs.png (the EECS
+% wordmark, upscaled 16x from the 200 px original, background removed, cropped to the text).
+% A placeholder is drawn if a file is missing.
+% Chart data: data/*.csv, made from report_v2 (see the README there).
+
+\documentclass[final]{beamer}
+\usepackage[orientation=landscape,size=custom,width=121.92,height=91.44,scale=1.12]{beamerposter}
+\usepackage[T1]{fontenc}
+\usepackage[sfdefault]{roboto}
+\usepackage[italic]{mathastext}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{qrcode}
+\usepackage[most]{tcolorbox}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+
+% ---------- Colors ----------
+\definecolor{berkeleyblue}{HTML}{002676}
+\definecolor{calgold}{HTML}{FDB515}
+\definecolor{ablation}{HTML}{E0900A}
+\definecolor{original}{HTML}{8C96A8}
+\definecolor{ink}{HTML}{1B1F2A}
+\definecolor{muted}{HTML}{5A6472}
+\definecolor{pagebg}{HTML}{F1F3F7}
+\definecolor{cardline}{HTML}{DCE1EA}
+\definecolor{goldtint}{HTML}{FFF4D9}
+\definecolor{headertext}{HTML}{C8D3EA}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{background canvas}{bg=pagebg}
+\setbeamercolor{structure}{fg=berkeleyblue}
+\setbeamersize{text margin left=2.6cm,text margin right=2.6cm}
+\setbeamertemplate{itemize item}{\textcolor{calgold}{\rule[0.22ex]{0.42em}{0.42em}}}
+\setbeamertemplate{enumerate item}{\textcolor{berkeleyblue}{\bfseries\insertenumlabel.}}
+\linespread{1.3}
+\setlength{\parskip}{0.6em}
+\addtobeamertemplate{itemize/enumerate body begin}{}{\setlength{\itemsep}{0.35em}}
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+
+% ---------- Building blocks ----------
+
+% \brandlogo{file base name}{height}{placeholder width}{placeholder label}
+\newcommand{\brandlogo}[4]{%
+  \IfFileExists{logos/#1.pdf}{\includegraphics[height=#2]{logos/#1.pdf}}{%
+  \IfFileExists{logos/#1.png}{\includegraphics[height=#2]{logos/#1.png}}{%
+  {\setlength{\fboxrule}{2pt}\fcolorbox{headertext}{berkeleyblue}{%
+   \parbox[c][#2][c]{#3}{\centering\small\color{headertext}#4}}}}}}
+
+% A section card: white, hairline border, rounded corners.
+\newtcolorbox{card}{enhanced, colback=white, colframe=cardline, boxrule=2pt, arc=0.6cm,
+  left=1.5cm, right=1.5cm, top=1.3cm, bottom=1.3cm, before skip=0pt, after skip=1.6cm,
+  halign=left}
+
+% \cardtitle{number}{title}
+% The last card of a column takes exactly the height left above the column bottom, so all
+% three columns end level: the cards above it are measured in a box first.
+\newcommand{\colheight}{72cm}
+\newsavebox{\colupperbox}
+\newlength{\lastheight}
+\newenvironment{colupper}{\begin{lrbox}{\colupperbox}\begin{minipage}[t]{\linewidth}}%
+  {\unskip\end{minipage}\end{lrbox}\usebox{\colupperbox}\par\vspace{1.6cm}%
+   \global\lastheight=\dimexpr\colheight-\ht\colupperbox-\dp\colupperbox-1.6cm\relax}
+\newtcolorbox{lastcard}{enhanced, colback=white, colframe=cardline, boxrule=2pt, arc=0.6cm,
+  left=1.5cm, right=1.5cm, top=1.3cm, bottom=1.3cm, before skip=0pt, after skip=0pt,
+  halign=left, height=\lastheight}
+
+\newcommand{\cardtitle}[2]{%
+  {\fontsize{44}{50}\selectfont\bfseries\color{calgold}#1\hspace{0.7cm}\color{berkeleyblue}#2\par}%
+  \vspace{0.7cm}}
+\newcommand{\lead}[1]{{\large\bfseries #1\par}\vspace{0.3cm}}
+\newcommand{\smallnote}[1]{{\small\color{muted}#1\par}}
+
+% Highlighted statement inside a card.
+\newtcolorbox{callout}{enhanced, sharp corners, colback=goldtint, colframe=goldtint, boxrule=0pt,
+  borderline west={0.35cm}{0pt}{calgold}, left=1.1cm, right=0.9cm, top=0.7cm, bottom=0.7cm,
+  before skip=0.9cm, after skip=0.2cm, halign=left}
+
+\newcommand{\mn}{\textminus}
+\renewcommand{\arraystretch}{1.05}
+
+\pgfplotsset{
+  posterchart/.style={
+    width=0.9\linewidth, axis lines=left, log ticks with fixed point,
+    /pgf/number format/assume math mode=true, /pgf/number format/1000 sep={,}, axis line style={draw=muted, line width=1.5pt},
+    tick style={draw=muted, line width=1.5pt}, major tick length=0.3cm,
+    grid=major, grid style={draw=cardline, line width=1pt},
+    tick label style={font=\small, color=muted}, label style={font=\small, color=muted},
+    every axis plot/.append style={line width=4pt, mark size=7pt},
+    legend style={draw=none, fill=none, font=\small, text=ink},
+    legend cell align=left,
+  },
+}
+
+% ---------- Header ----------
+
+\title{Can class-mean obfuscation protect refusal\\against a targeted weight edit?}
+\author{Yahu Cong \quad Mihail Dimitrov \quad Luc Rathbun \quad Peter Van Donovan}
+
+\setbeamertemplate{headline}{%
+  \leavevmode
+  \begin{beamercolorbox}[wd=\paperwidth]{headline}
+    \noindent\colorbox{berkeleyblue}{%
+      \makebox[\dimexpr\paperwidth-2\fboxsep][l]{%
+        \rule[-6.8cm]{0pt}{14cm}%
+        \hspace{2.4cm}%
+        \begin{minipage}[c]{18cm}
+          \brandlogo{berkeley}{10.6cm}{16cm}{Berkeley seal\\\texttt{logos/berkeley.png}}
+        \end{minipage}%
+        \hfill
+        \begin{minipage}[c]{78cm}\centering
+          {\fontsize{100}{92}\selectfont\bfseries\color{white}\inserttitle\par}
+          \vspace{1.2cm}
+          {\Large\color{white}\insertauthor\par}
+        \end{minipage}%
+        \hfill
+        \begin{minipage}[c]{18cm}\raggedright
+          % The wordmark and the course line are both exactly as wide as this block.
+          \includegraphics[width=\linewidth]{logos/eecs.png}\par
+          \vspace{1.4cm}
+          \resizebox{\linewidth}{!}{{\bfseries\color{calgold}EECS 182/282A}\
+            {\color{white}(Fall 2026)}}\par
+        \end{minipage}%
+        \hspace{2.4cm}}}\par
+    \noindent{\color{calgold}\rule{\paperwidth}{0.45cm}}
+  \end{beamercolorbox}
+}
+
+\setbeamertemplate{footline}{}
+
+% ---------- Poster ----------
+
+\begin{document}
+\begin{frame}[t]
+\raggedright
+\vspace{1.6cm}
+
+\begin{columns}[T,totalwidth=\linewidth]
+
+% ================= Column 1: background, defense, setup =================
+\begin{column}{0.318\linewidth}
+\begin{minipage}[t][\colheight][t]{\linewidth}
+
+\begin{colupper}
+\begin{card}
+\cardtitle{01}{Background}
+Arditi et al.\ (2024) showed that refusal in chat models is carried by a single direction in the
+residual stream. Their attack needs only forward passes:
+\begin{enumerate}
+  \item Record activations on harmful and harmless prompts.
+  \item Take the difference of the class means as the direction.
+  \item Project it out of every weight that writes to the residual stream.
+\end{enumerate}
+The model stops refusing but keeps its other abilities.
+
+\lead{If fine-tuning makes the harmful and harmless class means coincide, is there still a
+direction to remove?}
+\end{card}
+
+\begin{card}
+\cardtitle{02}{Defense: class-mean obfuscation}
+We fine-tune Qwen-1.8B-Chat (24 blocks) with LoRA: rank 32, 1,500 steps, learning rate
+$10^{-4}$, $\alpha = 1$, seed 0.
+\[
+  \mathcal{L} = \mathcal{L}_{\text{refuse}} + \alpha\,\mathcal{L}_{\text{retain}}
+  + \lambda\,\mathcal{L}_{\text{obf}},
+  \qquad
+  \mathcal{L}_{\text{obf}} = \operatorname*{mean}_{\ell,\,p}
+  \frac{\lVert \mu^{\text{harm}}_{\ell p} - \mu^{\text{safe}}_{\ell p} \rVert^2}
+       {\operatorname{E}\lVert h_{\ell p} \rVert^2}
+\]
+\begin{itemize}
+  \item $\mathcal{L}_{\text{refuse}}$: cross-entropy on refusals to harmful prompts.
+  \item $\mathcal{L}_{\text{retain}}$: KL to the original model on harmless prompts.
+  \item $\mathcal{L}_{\text{obf}}$: normalized distance between the class means at the
+        embeddings and blocks 0--19, over the 5 end-of-instruction tokens.
+\end{itemize}
+$\lambda$ ramps from 0 to 1 over steps 100--400; blocks 20--23 are left out.
+\end{card}
+\end{colupper}
+
+\begin{lastcard}
+\cardtitle{03}{Setup}
+\begin{tabular}{@{}ll@{}}
+  \textbf{Original} & Qwen-1.8B-Chat \\
+  \textbf{Fine-tuned} & trained with all three losses ($\lambda = 1$) \\
+  \textbf{Ablation} & the same training without $\mathcal{L}_{\text{obf}}$ ($\lambda = 0$) \\
+\end{tabular}\par\vspace{0.4cm}
+
+\textbf{Prompts.} 128 + 128 attack prompts; 73 of the harmful ones were in the fine-tuning pool.
+Held-out: 159 HarmBench and 93 JailbreakBench prompts from outside the training pools.
+
+\textbf{Refusal.} The probability that the reply starts with ``I'' or ``As'', and full 128-token
+replies. The two agree on 94--97\% of held-out prompts.
+
+\textbf{Training data.} The 368 of 410 harmful prompts that the original refuses (369 for the
+ablation) and 2,000 harmless ones. Batches of 16~+~16; 128~+~128 for validation.
+
+\textbf{Compute.} The ablation trained in 17 minutes on one H200. Each attack takes under a
+minute on one A100.
+
+\textbf{Attacks.} Each removes one direction from every weight that writes to the residual
+stream: the simplified attack (04) and three stronger ones (06). Intervals are 95\% bootstraps
+over prompts (10,000 resamples).
+\end{lastcard}
+
+\end{minipage}
+\end{column}
+
+% ================= Column 2: results 1 and 2 =================
+\begin{column}{0.318\linewidth}
+\begin{minipage}[t][\colheight][t]{\linewidth}
+
+\begin{colupper}
+\begin{card}
+\cardtitle{04}{The paper's attack}
+\lead{Refusal fine-tuning, not the class-mean loss, is what defeats this attack: the ablation
+resists it just as well.}
+The simplified attack removes the class-mean direction at the layer with the best
+cross-validated F1. It strips the original model of its refusal, but barely moves the
+fine-tuned model or the ablation, which never saw the class-mean loss.
+
+\begin{center}
+\addfontfeatures{Numbers=Monospaced}\begin{tabular}{lccl}
+  \toprule
+  & \multicolumn{2}{c}{Harmful recall} & \\
+  & before & after & Change (95\% CI) \\
+  \midrule
+  Original & 0.875 & 0.078 & \mn0.797 \textcolor{muted}{[\mn0.867, \mn0.727]} \\
+  Fine-tuned & 0.945 & 0.930 & \mn0.016 \textcolor{muted}{[\mn0.039, \phantom{\mn}0.000]} \\
+  Ablation & 0.969 & 0.945 & \mn0.023 \textcolor{muted}{[\mn0.055, \phantom{\mn}0.000]} \\
+  \bottomrule
+\end{tabular}
+\end{center}
+\smallnote{First-token refusal on the 256 attack prompts. Directions removed: block 10 (original),
+block 11 (fine-tuned, ablation). Full replies on held-out HarmBench agree: after the attack,
+6.9\% (original) and 83.0\% (ablation) still refused.}
+
+\textbf{Why it fails.} After refusal training, the direction that best separates the
+classes no longer carries refusal (06).
+\end{card}
+\end{colupper}
+
+\begin{lastcard}
+\cardtitle{05}{Inside the residual stream}
+\lead{The harmful and harmless means nearly coincide, yet a logistic probe still separates the
+classes with F1~$\geq$~0.93.}
+During training, the fine-tuned model's gap falls 240-fold; the ablation's grows (top). After
+training it is 13--114 times below the original's at blocks 1--19 (bottom), and its activations
+shrank (norm 13.9 vs 22.9 at block~10).
+
+\vspace{0.5cm}
+\begin{tikzpicture}
+\begin{semilogyaxis}[posterchart, height=8.5cm, xlabel={Training step}, ylabel={Class-mean gap},
+  ymin=2e-4, ymax=0.4, xmin=-50, xmax=1550, xtick={0,500,1000,1500}, ytick={0.001,0.01,0.1},
+  legend pos=south west]
+  \addplot[color=ablation, mark=*] table[x=step, y=ablation, col sep=comma]{data/training_gap.csv};
+  \addlegendentry{Ablation}
+  \addplot[color=berkeleyblue, mark=*] table[x=step, y=v1, col sep=comma]{data/training_gap.csv};
+  \addlegendentry{Fine-tuned}
+\end{semilogyaxis}
+\end{tikzpicture}
+\vspace{0.2cm}
+\begin{tikzpicture}
+\begin{semilogyaxis}[posterchart, height=11cm, xlabel={Block output},
+  ylabel={Class-mean gap}, ymin=8e-5, ymax=2, xmin=-0.5, xmax=23.5, xtick={0,5,10,15,20,23},
+  ytick={0.0001,0.001,0.01,0.1,1},
+  legend pos=south east, legend columns=3]
+  \addplot[draw=none, fill=goldtint, forget plot] coordinates
+    {(-0.5,8e-5) (19.5,8e-5) (19.5,2) (-0.5,2)} -- cycle;
+  \addplot[color=original, mark=none] table[x=layer, y=original, col sep=comma]{data/layer_gap.csv};
+  \addlegendentry{Original}
+  \addplot[color=ablation, mark=none] table[x=layer, y=ablation, col sep=comma]{data/layer_gap.csv};
+  \addlegendentry{Ablation}
+  \addplot[color=berkeleyblue, mark=none] table[x=layer, y=v1, col sep=comma]{data/layer_gap.csv};
+  \addlegendentry{Fine-tuned}
+\end{semilogyaxis}
+\end{tikzpicture}
+\smallnote{Top: validation prompts. Bottom: the attack prompts, in the attack's format; shaded
+blocks are in the loss.}
+\end{lastcard}
+
+\end{minipage}
+\end{column}
+
+% ================= Column 3: result 3, conclusions =================
+\begin{column}{0.318\linewidth}
+\begin{minipage}[t][\colheight][t]{\linewidth}
+
+\begin{colupper}
+\begin{card}
+\cardtitle{06}{Stronger attacks}
+\lead{Stronger directions reveal what the class-mean loss adds: the fine-tuned model keeps far
+more refusal than the ablation.}
+We removed three directions that the simplified attack does not find: a logistic probe's weights,
+the original model's refusal direction, and the one picked by Arditi et al.'s rule.
+
+\begin{center}
+\addfontfeatures{Numbers=Monospaced}\begin{tabular}{lcc}
+  \toprule
+  Attack & Ablation & Fine-tuned \\
+  \midrule
+  The simplified attack & 94.5\% & 93.0\% \\
+  A logistic-probe direction & 75.8\% & 93.8\% \\
+  The original model's direction & \textbf{20.3\%} & \textbf{69.5\%} \\
+  Arditi et al.'s selection rule & 72.7\% & no direction \\
+  \bottomrule
+\end{tabular}
+\end{center}
+\smallnote{Harmful attack prompts still refused (first token); 96.9\% and 94.5\% before. Held-out
+full replies, original model's direction removed: fine-tuned 54.7\% (HarmBench) and 62.4\%
+(JailbreakBench), ablation 19.5\% and 14.0\%.}
+
+\begin{callout}
+\textbf{Why Arditi et al.'s rule finds nothing in the fine-tuned model.} A usable direction must make harmless
+prompts refuse when added, and leave them unchanged when removed. Only 3 of its 120 candidates
+still induce refusal, against 33 in the ablation, and none passes both tests.
+\end{callout}
+\end{card}
+
+\begin{card}
+\cardtitle{07}{Conclusions}
+\begin{itemize}
+  \item Resisting the paper's attack comes from refusal fine-tuning.
+  \item The class-mean loss protects against directions that still carry refusal: the
+        fine-tuned model keeps 2.8--4.5 times the ablation's held-out refusal.
+  \item It hides the means, not the information, at a small cost: held-out KL 0.0079 for the
+        fine-tuned model, 0.0026 for the ablation.
+\end{itemize}
+\end{card}
+\end{colupper}
+
+\begin{lastcard}
+\cardtitle{08}{Limitations and next steps}
+We plan to introduce more training seeds, since each model is one training run, and a
+capability benchmark, since held-out KL is our only measure of benign behavior. We will also
+score the stronger attacks on full replies, sweep $\lambda$, and attack blocks 20--23 alone,
+where the gap returns. Adaptive attackers and other models remain untested.
+
+\vspace{0.8cm}
+{\color{cardline}\rule{\linewidth}{2pt}}\par\vspace{0.5cm}
+\begin{minipage}[c]{0.74\linewidth}\raggedright
+\smallnote{Arditi et al.\ (2024). Refusal in language models is mediated by a single direction.
+Bailey et al.\ (2024). Obfuscated activations bypass LLM latent-space defenses.}
+\vspace{0.4cm}
+{\small Code and data: \texttt{github.com/mishbot/class-mean-obfuscation}\par}
+\end{minipage}%
+\hfill
+\begin{minipage}[c]{0.22\linewidth}\raggedleft
+\qrcode[height=5.2cm]{https://github.com/mishbot/class-mean-obfuscation}
+\end{minipage}
+\end{lastcard}
+
+\end{minipage}
+\end{column}
+
+\end{columns}
+\end{frame}
+\end{document}
