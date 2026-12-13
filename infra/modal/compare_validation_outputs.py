@@ -1,7 +1,6 @@
 """Compare two experiment snapshots on held-out prompts and write a local TeX report."""
 
 import json
-import os
 import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -11,6 +10,7 @@ import modal
 from common.model_artifacts import parse_s3_uri
 from common.report_paths import label_report_path, model_role
 from evaluation.validation_comparison import validation_comparison_tex
+from infra.modal._reference import pin_reference
 from infra.modal._runner import run_task
 
 app = modal.App("cs182-validation-comparison-cli")
@@ -73,15 +73,10 @@ def main(
     experiment_id = experiment.get("experiment_id")
     if not isinstance(experiment_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", experiment_id):
         raise ValueError("Experiment JSON has no valid experiment_id.")
-    # env.sh resolves CS182_MODAL_IMAGE to the newest published runtime. The
-    # experiment's recorded image remains provenance for its original stages,
-    # but should not constrain later analysis tools to an older code snapshot.
-    reference = runtime_image or os.environ.get("CS182_MODAL_IMAGE", "")
-    if not isinstance(reference, str) or not reference:
-        raise ValueError(
-            "No runtime image selected. Source infra/modal/env.sh for the latest image "
-            "or pass --runtime-image explicitly."
-        )
+    # The default is the native image built from this checkout. The experiment's recorded
+    # image remains provenance for its original stages, but should not constrain later
+    # analysis tools to an older code snapshot.
+    reference = pin_reference(runtime_image)
     options = comparison_inputs(experiment)
     selection_uri = experiment.get("direction_selection")
     if selection_uri:

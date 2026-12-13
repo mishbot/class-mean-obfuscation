@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sample WildGuardMix prompts and upload final-token layer activations to S3."""
+"""Sample harmful and harmless prompts from a dataset snapshot and upload final-token layer activations to S3."""
 
 import argparse
 import logging

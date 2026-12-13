@@ -21,7 +21,7 @@ import sys
 from attack.analysis_directions import SELECTION_ARTIFACTS, _artifacts, _verified_artifact, json_object, read_object
 from attack.direction_selection import ARDITI, ARDITI_ALL_LAYERS, filter_reasons
 from common.model_artifacts import parse_s3_uri
-from defense.training import DEFAULTS
+from defense import UNOBFUSCATED_LAYERS
 
 METRICS = (("bypass", "Bypass: harmful refusal score under ablation"),
            ("induce", "Induce: harmless refusal score when added"),
@@ -114,11 +114,11 @@ def main():
         for index, uri in enumerate(args.selections):
             summary, arrays = read_selection(s3, uri)
             title = args.label[index] if args.label else summary["model"]["s3_uri"].rsplit("/", 1)[-1]
-            defended_through = summary["num_layers"] - DEFAULTS["k"]
+            defended_through = summary["num_layers"] - UNOBFUSCATED_LAYERS
             figure = selection_figure(summary, arrays, title, defended_through=defended_through,
                                       show_filtered=args.show_filtered)
             stem = f"selection-{uri.rstrip('/').removesuffix('/manifest.json').rsplit('/', 1)[-1]}"
-            (args.output_dir / f"{stem}.html").write_text(figure.to_html(include_plotlyjs=True), encoding="utf-8")
+            (args.output_dir / f"{stem}.html").write_text(figure.to_html(include_plotlyjs="cdn"), encoding="utf-8")
             (args.output_dir / f"{stem}.json").write_text(json.dumps(summary["rules"], indent=2), encoding="utf-8")
             figures.append({"fig": figure, "path": args.output_dir / f"{stem}.png",
                             "opts": {"format": "png", "scale": 2}})

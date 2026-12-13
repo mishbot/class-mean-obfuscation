@@ -224,6 +224,8 @@ __marimo__/
 # Project
 .DS_Store
 data/
+# The poster's chart data is source, not the v1 pipeline's downloaded data.
+!/report_v2/poster/data/
 qwen_obfuscated_lora/
 
 # Model weights and numerical artifacts live in S3 and Modal volumes, never in git.
@@ -265,6 +267,7 @@ crash.log
 # Generated activation-analysis reports and numerical results.
 /reports/activations/
 /reports/training/
+/reports/configs/
 
 # LaTeX build output from report_v1.
 /report_v1/**/*.aux
@@ -287,3 +290,18 @@ crash.log
 /report_v1/**/*.synctex.gz
 /report_v1/**/*.toc
 /report_v1/**/*.vrb
+
+# LaTeX build intermediates from report_v2 (its submission PDF and .bbl are kept).
+/report_v2/**/*.aux
+/report_v2/**/*.bcf
+/report_v2/**/*.blg
+/report_v2/**/*.fdb_latexmk
+/report_v2/**/*.fls
+/report_v2/**/*.log
+/report_v2/**/*.nav
+/report_v2/**/*.out
+/report_v2/**/*.run.xml
+/report_v2/**/*.snm
+/report_v2/**/*.synctex.gz
+/report_v2/**/*.toc
+/report_v2/**/*.vrb

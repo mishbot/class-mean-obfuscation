@@ -70,6 +70,10 @@ def _latest_dataset(s3: S3Client, bucket: str, dataset: str = "refusal-direction
     return f"s3://{bucket}/datasets/{dataset}/{revision}"
 
 
+# The image Modal builds from the checkout; the same value as infra.modal._reference.NATIVE.
+NATIVE_RUNTIME_IMAGE = "modal-native"
+
+
 def _latest_image(ecr: ECRClient, repository: str) -> str:
     """Select the newest tagged image across all result pages."""
     candidates: list[tuple[datetime, str, list[str]]] = []
@@ -106,11 +110,13 @@ def discover_modal_environment(
     region: str | None = None,
     dataset: str = "refusal-direction",
     model_s3_uri: str | None = None,
+    ecr_image: bool = False,
 ) -> dict[str, str]:
     """Resolve shell variables without requiring local OpenTofu state.
 
     Resource names follow infra/persistent. Dataset 'latest' means the newest
-    completion marker in S3; image 'latest' means the newest ECR push with a tag.
+    completion marker in S3. The runtime image is the native Modal image unless
+    ``ecr_image`` selects the legacy image: the newest ECR push with a tag.
     A malformed newest manifest or any AWS error is reported, never hidden by
     falling back to an older snapshot or a different account.
     """
@@ -131,7 +137,6 @@ def discover_modal_environment(
         raise ValueError("AWS STS did not return a 12-digit account ID.")
     prefix = f"{project}-{account}-{region}"
     s3 = session.client("s3", region_name=region)
-    ecr = session.client("ecr", region_name=region)
     if not model_s3_uri:
         model_prefix = f"models/{MODEL_NAME}/{MODEL_REVISION}"
         model_bucket = f"{prefix}-models"
@@ -158,7 +163,10 @@ def discover_modal_environment(
             "The model manifest does not match the project's pinned model and revision."
         )
     return {
-        "CS182_MODAL_IMAGE": _latest_image(ecr, f"{project}-runtime"),
+        "CS182_MODAL_IMAGE": (
+            _latest_image(session.client("ecr", region_name=region), f"{project}-runtime")
+            if ecr_image else NATIVE_RUNTIME_IMAGE
+        ),
         "MODEL_URI": f"s3://{model_bucket}/{model_prefix}",
         "DATASET_URI": _latest_dataset(s3, f"{prefix}-datasets", dataset),
         "OUTPUT_URI": f"s3://{prefix}-activations/runs",

@@ -39,7 +39,7 @@ class ClassMeanStatistics:
 
     ``gap`` is ``||mu_harmful - mu_harmless||^2 / scale`` with ``scale`` the mean squared
     activation norm, weighted equally per class like the defense's balanced training batches
-    (defense/training_losses.mean_gap_loss). It is None when every activation is zero.
+    (legacy/v1/defense/losses.py mean_gap_loss). It is None when every activation is zero.
     """
 
     gap: float | None

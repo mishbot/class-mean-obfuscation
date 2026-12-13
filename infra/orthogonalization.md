@@ -97,11 +97,18 @@ to every writer into the residual stream:
 
 - Token embeddings are stored as `[vocabulary, hidden]`, so their stored matrix
   becomes `W P`.
-- Every decoder block's attention `o_proj` and MLP `down_proj` becomes `P W`.
-  Associated output biases, if present, become `P b`.
+- Every decoder block's attention output projection `attn.c_proj` and MLP output
+  projection `mlp.c_proj` becomes `P W`. Associated output biases, if present, become `P b`.
 
-This version supports unquantized Qwen2 causal language models, including the
-project's Qwen1.5-1.8B-Chat. Qwen uses rotary positional encoding: it has no learned
+`--blocks 20-23` edits only those zero-based blocks and, unless `--keep-embedding`, leaves the
+token embedding unedited; every other parameter stays bit-identical. The model's provenance
+records both under `transformation`, and its name gets `-blocks20-23` (and `-noembed`).
+`--rhat diff_of_means_residual<N>` removes the class-mean difference at residual index N
+(`diff_of_means_residual24` is the output of the last block), for example to attack only the
+blocks the defense leaves free.
+
+This version supports unquantized original Qwen (`model_type` `qwen`), the
+project's Qwen-1_8B-Chat. Qwen uses rotary positional encoding: it has no learned
 additive positional embedding matrix. Rotary parameters are preserved.
 Attention input projections, MLP input projections, normalization parameters,
 and the LM head retain their values. If token embeddings share parameters with
@@ -118,7 +125,7 @@ to r at their saved precision. This is weight editing, not inference-time hooks.
 Each execution creates a fresh UUID and a model name such as:
 
 ```text
-Qwen1.5-1.8B-Chat-diff_of_means_max_f1-66f689dc23a7475191c29e03506c59b9
+Qwen-1_8B-Chat-diff_of_means_max_f1-66f689dc23a7475191c29e03506c59b9
 ```
 
 It is published to the source bucket at `models/<new-name>/`. The suffix is the

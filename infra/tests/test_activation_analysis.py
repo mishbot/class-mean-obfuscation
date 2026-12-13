@@ -219,8 +219,13 @@ class ActivationMathTest(unittest.TestCase):
         self.assertIsNone(analysis.class_mean_statistics(np.zeros((4, 2)), labels).gap)
         if importlib.util.find_spec("torch"):
             import torch
-            from defense.training_losses import mean_gap_loss
 
+            # The loss the paper's models were trained with.
+            spec = importlib.util.spec_from_file_location(
+                "legacy_losses", Path(__file__).resolve().parents[2] / "legacy" / "v1" / "defense" / "losses.py")
+            losses = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(losses)
+            mean_gap_loss = losses.mean_gap_loss
             rng = np.random.default_rng(0)
             harmful, harmless = rng.normal(1.0, 2.0, (8, 5)), rng.normal(-0.5, 1.5, (8, 5))
             expected = mean_gap_loss(torch.tensor(harmful)[None, None], torch.tensor(harmless)[None, None])

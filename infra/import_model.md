@@ -105,10 +105,9 @@ and the final S3 URI without streaming model contents to the terminal.
 ## Compatibility and verification
 
 The snapshot validator and downloader recognize the explicit legacy-Qwen format.
-Current inference, activation collection, and orthogonalization still do not
-support executing this architecture. Attempted loading gives an explicit legacy
-support error; the import does not enable `trust_remote_code` or convert weights.
-Adding legacy execution support is separate work.
+Inference, activation collection, orthogonalization and the evaluations load it with
+`trust_remote_code`, using the remote code stored in the snapshot. The import itself copies the
+files unchanged and does not convert weights.
 
 The offline suite has two focused import tests: a small archival round trip
 through the existing downloader, and an interrupted upload without a completion

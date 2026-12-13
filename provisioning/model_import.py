@@ -39,8 +39,13 @@ def import_model(
     *,
     name: str = "Qwen-1_8B-Chat-merged",
     source: JsonObject,
+    training: JsonObject | None = None,
 ) -> str:
-    """Copy a checkpoint unchanged, using bounded multipart transfers and an explicit format."""
+    """Copy a checkpoint unchanged, using bounded multipart transfers and an explicit format.
+
+    ``training`` is the run's provenance, for example the ``legacy_v1`` record that
+    reproduce/train_v1.py writes next to the merged weights.
+    """
     from boto3.s3.transfer import TransferConfig
 
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name):
@@ -57,6 +62,8 @@ def import_model(
     }
     if config.get("model_type") == "qwen":
         metadata["model_format"] = "legacy_qwen"
+    if training is not None:
+        metadata["training"] = training
     transfer = TransferConfig(
         multipart_threshold=64 * 1024 * 1024,
         multipart_chunksize=64 * 1024 * 1024,

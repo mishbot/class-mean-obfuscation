@@ -1,4 +1,4 @@
-"""Immutable row membership for a pinned WildGuardMix training snapshot."""
+"""Immutable row membership (the training and validation split) for a pinned dataset snapshot."""
 
 from __future__ import annotations
 

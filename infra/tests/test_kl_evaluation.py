@@ -45,7 +45,7 @@ class KlMathTest(unittest.TestCase):
         reference, candidate = torch.randn(5, 11), torch.randn(5, 11)
         targets = torch.tensor([0, 3, 4, 10, 2])
         stats = kl.token_divergences(reference, candidate, targets)
-        # defense/training_losses.py: kl_div(log p_model, log p_base, log_target, batchmean).
+        # legacy/v1/defense/losses.py retain_loss: kl_div(log p_model, log p_base, log_target, batchmean).
         retain = functional.kl_div(
             functional.log_softmax(candidate, -1), functional.log_softmax(reference, -1),
             log_target=True, reduction="batchmean",

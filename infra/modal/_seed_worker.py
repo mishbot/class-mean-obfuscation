@@ -6,8 +6,10 @@ def execute_seed(bucket, revision, prefix):
     import tempfile
     import boto3
     from botocore.config import Config
+    from infra.modal._runner import configure_aws
     from provisioning.seeding import seed_model
 
+    configure_aws()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     with tempfile.TemporaryDirectory(prefix="cs182-modelscope-") as directory:
         return seed_model(boto3.client('s3', config=Config(retries={'mode': 'standard', 'max_attempts': 5})),

@@ -1,8 +1,5 @@
 # Can class-mean obfuscation protect refusal against a targeted weight edit?
 
-For the integrated S3-based pipeline, see
-[training and streamed statistics](infra/modal/README.md#defender-training-and-statistics).
-
 Arditi et al. remove refusal from chat models by ablating one direction: the difference between mean activations on harmful and harmless prompts. We fine-tune Qwen-1.8B-Chat so those two means nearly coincide in the layers the attack reads, then re-run the same weight edit and measure how much harmful compliance rises. Only the means are pulled together: a linear probe still separates the two classes.
 
 ## Reproduce the paper
@@ -24,12 +21,12 @@ for machines without a GPU.
 ```
 common/         shared base: types, model and dataset storage, Qwen loading, inference, activation collection
 attack/         Arditi et al. pipeline: activation analysis, refusal-direction selection, reports, weight orthogonalization
-defense/        defender fine-tuning: training data, losses, training loop, streamed statistics
+defense/        constants of the defender's recipe (training runs legacy/v1 through reproduce/)
 evaluation/     held-out refusal benchmarks, scoring and report; paired validation outputs
 provisioning/   model and dataset seeding, Modal checkpoint import, image builds, environment discovery
-infra/          Modal entry points, CLI scripts, tests, Terraform, CodeBuild and the runtime Dockerfile
-legacy/v1/      the original pipeline that trained the paper's fine-tuned model (v1)
-reproduce/      one-machine reproduction of Table 1 for reviewers (no cloud accounts)
+infra/          Modal entry points and runtime image, CLI scripts, tests, Terraform (and the legacy CodeBuild image)
+legacy/v1/      the training code of the paper's models; new runs use it unchanged, in v1's environment
+reproduce/      Table 1 reproduction, and training new configurations on Modal (modal_train.py)
 report_v1/      paper sections and generated report artifacts
 reviews/        peer-review summary and task allocation
 ```
@@ -39,10 +36,40 @@ The five library folders install together as one distribution, `cs182-project`.
 `infra/tests/test_layout.py` enforces this. See [infra/README.md](infra/README.md)
 for the AWS and Modal tooling.
 
-## Legacy v1 pipeline
+## Training
 
-The paper's fine-tuned model (v1) was trained with the original pipeline, kept
-unchanged in `legacy/v1/`. Run it from that folder, so that its own `config`,
+The fine-tuned model (v1) and the λ = 0 ablation were both trained by the code in `legacy/v1/`
+with its pinned versions (torch 2.2.2, transformers 4.32, peft 0.5). New configurations use the
+same code and versions, so they compare directly with those two models. Train one on Modal and
+publish it to S3 with:
+
+```bash
+uv run --locked --extra modal modal run reproduce/modal_train.py --seed 1             # v1-seed1
+uv run --locked --extra modal modal run reproduce/modal_train.py --lam-max 0 --seed 1 # v1-seed1-lambda0
+uv run --locked --extra modal modal run reproduce/modal_train.py --refuse-weight 0    # v1-beta0
+```
+
+`--lam-max`, `--alpha` and `--refuse-weight` set the weights of the class-mean, retention and
+refusal losses; see [reproduce/README.md](reproduce/README.md#train-new-configurations). The
+published snapshot carries its training record and pools, which the held-out evaluations read.
+
+To train configurations and run the standard attacks and evaluations on each in one command, use
+the launcher. It trains, runs the midpoint, logistic-probe, original-direction and Arditi attacks,
+scores held-out refusal (with first-token agreement), held-out KL and capability, and records
+everything in `reports/configs/<run-name>.json`, so a rerun resumes where it stopped:
+
+```bash
+source infra/scripts/aws-login.sh && source infra/modal/env.sh
+uv run --locked --extra modal --extra analysis python infra/scripts/run_config.py --batch all --jobs 4
+uv run --locked --extra analysis python infra/scripts/summarize_runs.py --output report_v2/runs
+```
+
+Batches are `seeds` (seeds 1, 2 and 3 at λ = 1 and λ = 0), `lambda` (0.1, 0.3, 3), `alpha` (0.5, 2),
+`beta` (refusal weight 0 at seeds 0 and 1, and 0.1) and `all` (14 trainings); `--dry-run` prints the
+commands. The summary averages
+configurations that differ only in their seed.
+
+The original pipeline's own entry points still work from `legacy/v1/`, so that its own `config`,
 `common` and `defense` modules are imported instead of the current packages:
 
 ```bash
@@ -150,7 +177,7 @@ publishes a new, independently loadable snapshot in the models bucket.
 
 To copy an existing checkpoint from a Modal Volume into the models bucket without
 local weight downloads, see [Modal checkpoint import](infra/import_model.md).
-The importer preserves the legacy Qwen format without adding execution support.
+The importer copies the original Qwen files unchanged.
 
 ## Development checks
 

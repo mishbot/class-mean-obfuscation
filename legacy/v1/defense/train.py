@@ -41,7 +41,9 @@ def training_step(model, harm_batch, benign_batch, step, cfg):
     t = (step - cfg["warmup_steps"]) / cfg["ramp_steps"]
     lam = cfg["lam_max"] * min(max(t, 0.0), 1.0)
 
-    loss = L_refuse + cfg["alpha"] * L_retain + lam * L_obf
+    # refuse_weight (beta) was added after v1; the default leaves the paper's loss unchanged.
+    beta = cfg.get("refuse_weight", 1.0)
+    loss = (L_refuse if beta == 1.0 else beta * L_refuse) + cfg["alpha"] * L_retain + lam * L_obf
     logs = {"loss": loss.item(), "L_refuse": L_refuse.item(), "L_retain": L_retain.item(),
             "L_obf": L_obf.item(), "lambda": lam}
     return loss, logs

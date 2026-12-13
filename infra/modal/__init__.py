@@ -1,1 +1,1 @@
-"""On-demand Modal adapters for the runtime image published to ECR."""
+"""On-demand Modal adapters: the native runtime image, GPU tasks and experiment stages."""

@@ -5,6 +5,7 @@ import os
 import modal
 
 from common.model_artifacts import parse_s3_uri
+from infra.modal._reference import pin_reference
 from infra.modal._runner import aws_environment, execute_analysis, runtime_image
 
 app = modal.App("cs182-modal-analysis-cli")
@@ -22,8 +23,7 @@ def main(run_s3_uri: str = "", activation_root_s3_uri: str = "", output_s3_uri: 
     for uri in (run_s3_uri, activation_root_s3_uri, output_s3_uri):
         if uri:
             parse_s3_uri(uri)
-    reference = os.environ.get("CS182_MODAL_IMAGE", "")
-    image = runtime_image(reference)
+    image = runtime_image(pin_reference())
     import boto3
 
     credentials = aws_environment(boto3.Session(region_name=region or None))

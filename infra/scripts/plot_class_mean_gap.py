@@ -25,7 +25,7 @@ from attack.activation_analysis import class_mean_statistics
 from attack.activation_report import download_analysis_plot_artifacts
 from attack.activation_runs import load_activation_run
 from common.report_paths import MODEL_LABELS, model_role
-from defense.training import DEFAULTS
+from defense import UNOBFUSCATED_LAYERS
 
 COLORS = ("#2563eb", "#dc2626", "#16a34a", "#9333ea")
 
@@ -120,7 +120,7 @@ def main():
             formats[label] = run.manifest.get("model_execution", {}).get("prompt_format")
             num_layers = run.activations.shape[1]
         assert num_layers is not None
-        defended_through = num_layers - DEFAULTS["k"]
+        defended_through = num_layers - UNOBFUSCATED_LAYERS
         prompt_formats = ", ".join(sorted({str(value) for value in formats.values()}))
         figure = gap_figure(series, defended_through=defended_through,
                             title=f"Class-mean gap and linear separability by layer ({prompt_formats})")
@@ -131,7 +131,7 @@ def main():
             writer.writeheader()
             for label, rows in series.items():
                 writer.writerows({"model": label, "prompt_format": formats[label], **row} for row in rows)
-        stem.with_suffix(".html").write_text(figure.to_html(include_plotlyjs=True), encoding="utf-8")
+        stem.with_suffix(".html").write_text(figure.to_html(include_plotlyjs="cdn"), encoding="utf-8")
         write_fig_from_object_sync([{"fig": figure, "path": stem.with_suffix(".png"),
                                      "opts": {"format": "png", "scale": 2}}], kopts={"mathjax": False})
         for suffix in (".png", ".html", ".csv"):

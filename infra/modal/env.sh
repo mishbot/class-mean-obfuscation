@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Source after aws-login.sh to select the latest published inputs and runtime.
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  echo 'Use: source infra/modal/env.sh [--project PROJECT] [--region REGION] [--dataset refusal-direction|wildguardmix]' >&2
+# Source after aws-login.sh to select the latest published inputs. The runtime is the native
+# Modal image built from this checkout; --ecr-image selects the newest legacy ECR image.
+# zsh has no BASH_SOURCE; there, $0 outside functions is the sourced file.
+_cs182_env_file=${BASH_SOURCE[0]:-$0}
+if [[ -n "${BASH_SOURCE[0]}" && "${BASH_SOURCE[0]}" == "$0" ]]; then
+  echo 'Use: source infra/modal/env.sh [--project PROJECT] [--region REGION] [--dataset refusal-direction|wildguardmix] [--ecr-image]' >&2
   exit 2
 fi
 
 _cs182_modal_env() {
   local root discovered image model dataset output analysis stats extra
   if [[ ${1-} == --help || ${1-} == -h ]]; then
-    echo 'Use: source infra/modal/env.sh [--project PROJECT] [--region REGION] [--dataset refusal-direction|wildguardmix]'
+    echo 'Use: source infra/modal/env.sh [--project PROJECT] [--region REGION] [--dataset refusal-direction|wildguardmix] [--ecr-image]'
     echo 'Defaults: CS182_PROJECT or cs182-cddr; region and credentials from your AWS session.'
     return 0
   fi
@@ -16,7 +19,7 @@ _cs182_modal_env() {
     echo 'Install uv before sourcing infra/modal/env.sh.' >&2
     return 1
   fi
-  root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd) || return 1
+  root=$(cd -- "$(dirname -- "$_cs182_env_file")/../.." && pwd) || return 1
   discovered=$(uv run --project "$root" --locked --extra modal python \
     "$root/infra/scripts/discover_modal.py" "$@") || return 1
   if [[ $discovered == *$'\n'* ]]; then
@@ -38,7 +41,9 @@ _cs182_modal_env() {
 
 if _cs182_modal_env "$@"; then
   unset -f _cs182_modal_env
+  unset _cs182_env_file
 else
   unset -f _cs182_modal_env
+  unset _cs182_env_file
   return 1
 fi

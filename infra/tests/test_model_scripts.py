@@ -141,7 +141,19 @@ class CliTest(unittest.TestCase):
             self.assertIn("Inference failed: AccessDenied", stderr.getvalue())
 
 
+def _library_installed():
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    try:
+        distribution("cs182-project")
+    except PackageNotFoundError:
+        return False
+    return True
+
+
 class LibraryBoundaryTest(unittest.TestCase):
+    # The native Modal image mounts the library instead of installing it.
+    @unittest.skipUnless(_library_installed(), "The cs182-project distribution is not installed")
     def test_installed_imports_and_help_without_optional_dependencies(self):
         # An isolated interpreter outside the checkout must use the installation.
         # Block optional imports even when this test runs in the full ML image.

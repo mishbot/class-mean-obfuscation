@@ -271,6 +271,8 @@ def score_kl(
         loaded[ORIGINAL], tokenizer, [encoded[index] for index in keep], max_new_tokens
     )
     pairs = [(index, target) for index, target in zip(keep, targets) if target]
+    if tokenizer.pad_token_id is None:
+        raise ValueError("The tokenizer has no padding token.")
     records = score_pairs(
         loaded[ORIGINAL],
         loaded[FINE_TUNED],

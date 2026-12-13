@@ -14,11 +14,13 @@ def main():
     parser.add_argument("--dataset", choices=["refusal-direction", "wildguardmix"], default="refusal-direction")
     parser.add_argument("--region", help="Defaults to the current AWS session's region")
     parser.add_argument("--model-s3-uri", help="Use this completed model snapshot instead of the original Qwen model")
+    parser.add_argument("--ecr-image", action="store_true",
+                        help="Select the newest legacy ECR image instead of the native Modal image")
     args = parser.parse_args()
     try:
         import boto3
 
-        options = dict(project=args.project, region=args.region, dataset=args.dataset)
+        options = dict(project=args.project, region=args.region, dataset=args.dataset, ecr_image=args.ecr_image)
         if args.model_s3_uri:
             options["model_s3_uri"] = args.model_s3_uri
         values = discover_modal_environment(boto3.Session(), **options)

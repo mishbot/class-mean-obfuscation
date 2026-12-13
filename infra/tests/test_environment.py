@@ -83,8 +83,13 @@ class DiscoveryTest(unittest.TestCase):
         values=discover_modal_environment(self.session)
         self.assertEqual(values['DATASET_URI'],f's3://cs182-cddr-123456789012-us-east-1-datasets/datasets/refusal-direction/{revision}')
 
-    def test_selects_latest_publications_across_pages_and_ignores_incomplete_uploads(self):
+    def test_default_runtime_is_the_native_image_without_ecr_requests(self):
         values = discover_modal_environment(self.session, dataset="wildguardmix")
+        self.assertEqual(values["CS182_MODAL_IMAGE"], "modal-native")
+        self.assertNotIn("ecr", [call.args[0] for call in self.session.client.call_args_list])
+
+    def test_selects_latest_publications_across_pages_and_ignores_incomplete_uploads(self):
+        values = discover_modal_environment(self.session, dataset="wildguardmix", ecr_image=True)
         self.assertEqual(values, {
             "CS182_MODAL_IMAGE": "123456789012.dkr.ecr.us-east-1.amazonaws.com/cs182-cddr-runtime:dev-0000001",
             "MODEL_URI": f"s3://cs182-cddr-123456789012-us-east-1-models/models/Qwen-1_8B-Chat/{MODEL_REVISION}",
@@ -102,7 +107,8 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual(self.s3.get_object.call_count, 2)
 
     def test_project_and_region_overrides_use_current_account(self):
-        values = discover_modal_environment(self.session, project="another-project", region="us-west-2", dataset="wildguardmix")
+        values = discover_modal_environment(self.session, project="another-project", region="us-west-2",
+                                            dataset="wildguardmix", ecr_image=True)
         self.assertIn("another-project-123456789012-us-west-2-models", values["MODEL_URI"])
         self.assertEqual(values["OUTPUT_URI"], "s3://another-project-123456789012-us-west-2-activations/runs")
         self.assertTrue(all(call.kwargs["region_name"] == "us-west-2" for call in self.session.client.call_args_list))
@@ -138,7 +144,7 @@ class DiscoveryTest(unittest.TestCase):
     def test_no_tagged_images_fails(self):
         self.ecr.get_paginator.return_value.paginate.return_value = [{"imageDetails": []}]
         with self.assertRaisesRegex(ValueError, "No tagged runtime images"):
-            discover_modal_environment(self.session, dataset="wildguardmix")
+            discover_modal_environment(self.session, dataset="wildguardmix", ecr_image=True)
 
     def test_no_completed_datasets_fails(self):
         self.s3.get_paginator.return_value.paginate.return_value = [{}]
@@ -174,7 +180,8 @@ class DiscoveryTest(unittest.TestCase):
                 patch("sys.stdout", new_callable=io.StringIO) as stdout:
             self.assertEqual(cli.main(), 0)
         self.assertEqual(stdout.getvalue(), "image:tag\tmodel\tdataset\toutput\tanalyses\tstats\n")
-        discover.assert_called_once_with(self.session, project="custom", region=None, dataset="refusal-direction")
+        discover.assert_called_once_with(self.session, project="custom", region=None, dataset="refusal-direction",
+                                         ecr_image=False)
         with patch.dict(sys.modules, {"boto3": SimpleNamespace(Session=lambda: self.session)}), \
                 patch.object(sys, "argv", ["discover"]), \
                 patch.object(cli, "discover_modal_environment", side_effect=PermissionError("AccessDenied")), \

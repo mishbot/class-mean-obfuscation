@@ -162,6 +162,9 @@ def prepare_request(s3, task, options, runtime_image, pins):
     if task == "analysis":
         uri = options["run_s3_uri"]
         _, inputs[uri] = activation(s3, uri, pins)
+    if task == "select_direction" and options.get("induce_norm_reference"):
+        uri = options["induce_norm_reference"]
+        _, inputs[uri] = selection(s3, uri, pins)
     if task == "orthogonalize_model" and options.get("selection_s3_uri"):
         uri = options["selection_s3_uri"]
         _, inputs[uri] = selection(s3, uri, pins)
@@ -211,7 +214,7 @@ def validate_result(s3, request, uri):
                 or any(value.get(key) != options[key] for key in ("folds", "seed", "include_adversarial"))):
             raise ValueError("Analysis source or settings differ")
     elif task == "select_direction":
-        from attack.direction_selection import SELECTION_SETTINGS
+        from attack.direction_selection import differing_selection_settings
 
         value, _ = selection(s3, uri)
         model, dataset = value.get("model", {}), value.get("dataset", {})
@@ -222,7 +225,7 @@ def validate_result(s3, request, uri):
                 or dataset.get("manifest_sha256") != inputs[options["dataset_s3_uri"] + "/" + MANIFEST]
                 or dataset.get("partition", {}).get("s3_uri") != partition
                 or dataset.get("partition", {}).get("sha256") != inputs[partition]
-                or any(value.get("settings", {}).get(key) != options[key] for key in SELECTION_SETTINGS)):
+                or differing_selection_settings(value.get("settings", {}), options)):
             raise ValueError("Direction selection provenance or settings differ")
     elif task in {"orthogonalize_model", "seed_model"}:
         value, _ = snapshot(s3, uri)
@@ -243,6 +246,12 @@ def validate_result(s3, request, uri):
                     or not source_matches
                     or direction.get("selector") != options["rhat"]):
                 raise ValueError("Orthogonalized model provenance differs")
+            # Options name the block limits only when set; older models lack both keys.
+            transformation = value.get("transformation", {})
+            requested = options.get("blocks")
+            if ((transformation.get("blocks") != (None if requested is None else list(requested)))
+                    or transformation.get("include_embedding", True) != options.get("include_embedding", True)):
+                raise ValueError("Orthogonalized model edits other blocks than this experiment")
         else:
             from common.model_artifacts import MODEL_ID
 

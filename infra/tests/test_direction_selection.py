@@ -1,5 +1,6 @@
 """Arditi-style selection rules, the selection artifact, and attacks that use it."""
 
+import dataclasses
 import hashlib
 import importlib.util
 import io
@@ -52,9 +53,23 @@ def grid(num_layers, hidden_size, scores, *, include_final=True, zero_first=True
     return selection.CandidateGrid(POSITIONS, residuals, num_layers, directions, bypass, induce, kl, zero)
 
 
-def publish(s3, candidates, *, model_sha=MODEL_SHA, edit=None):
+def saved(s3, uri):
+    """The selection.json summary and NPZ arrays of a published selection."""
+    prefix = uri.removeprefix("s3://analyses/").removesuffix("/manifest.json")
+    summary = json.loads(s3.objects["analyses", prefix + "/selection.json"])
+    with np.load(io.BytesIO(s3.objects["analyses", prefix + "/directions.npz"])) as data:
+        return summary, {name: data[name] for name in data.files}
+
+
+OLD_ARRAYS = {"positions", "residual_indices", "candidate_directions", "bypass", "induce", "kl", "zero_direction"}
+REFERENCE = "s3://analyses/runs/selections/dddddddddddddddd/reference/manifest.json"
+
+
+def publish(s3, candidates, *, model_sha=MODEL_SHA, edit=None, settings=None):
     metadata = {"model": {"s3_uri": "s3://models/models/source", "manifest_sha256": model_sha},
                 "position_token_ids": [151645, 198, 151644, 77091, 198]}
+    if settings is not None:
+        metadata["settings"] = settings
     if edit is None:
         return selection.publish_selection(s3, "s3://analyses/runs", candidates, metadata, model_sha)
     with tempfile.TemporaryDirectory() as directory:
@@ -101,6 +116,50 @@ class SelectionRuleTest(unittest.TestCase):
         self.assertEqual(summary["eligible_candidates"], 3)
         self.assertEqual(summary["filtered"]["zero_direction"], len(POSITIONS))
         self.assertEqual((summary["filtered"]["kl"], summary["filtered"]["induce"]), (1, 1))
+
+    def test_optional_settings_are_compared_only_when_set(self):
+        # Old experiment checkpoints read options[key] for each of these; the tuple must not grow.
+        self.assertEqual(selection.SELECTION_SETTINGS, (
+            "sample_size", "validation_sample_size", "seed", "batch_size", "max_input_tokens",
+            "include_final_residual", "prompt_format"))
+        base = {key: 1 for key in selection.SELECTION_SETTINGS}
+        rescaled = {**base, "induce_norm_reference": REFERENCE}
+        self.assertEqual(selection.selection_settings(base), selection.SELECTION_SETTINGS)
+        self.assertEqual(selection.selection_settings({**base, "induce_norm_reference": None}),
+                         selection.SELECTION_SETTINGS)
+        self.assertEqual(selection.selection_settings(rescaled),
+                         (*selection.SELECTION_SETTINGS, "induce_norm_reference"))
+        differ = selection.differing_selection_settings
+        self.assertEqual(differ(base, {**base, "device": "auto"}), [])  # an old selection and request
+        self.assertEqual(differ(rescaled, rescaled), [])
+        self.assertEqual(differ(base, rescaled), ["induce_norm_reference"])
+        self.assertEqual(differ(rescaled, base), ["induce_norm_reference"])
+        self.assertEqual(differ({**rescaled, "seed": 2}, rescaled), ["seed"])
+        with self.assertRaises(KeyError):  # every base setting stays required in the request
+            differ(base, {})
+
+    def test_induce_scales_give_each_candidate_its_reference_norm(self):
+        rng = np.random.default_rng(3)
+        positions, residuals = (-2, -1), (0, 1, 2)
+        directions = np.zeros((2, 3, 4))
+        directions[:, 1:] = rng.normal(size=(2, 2, 4))
+        target = np.array([[0.0, 2.0, 3.0], [0.0, 5.0, 7.0]])
+        # The reference orders positions differently and scores one more residual index.
+        stored = np.zeros((3, 4))
+        stored[1, :3], stored[0, :3] = target[0], target[1]
+        reference = selection.CandidateNorms((-1, -2, -3), (0, 1, 2, 3), stored, {})
+        scales = selection.induce_scales(directions, positions, residuals, reference)
+        self.assertTrue(np.isnan(scales[:, 0]).all())  # zero candidates are never scored
+        np.testing.assert_allclose(scales[:, 1:], target[:, 1:] / np.linalg.norm(directions[:, 1:], axis=2))
+        np.testing.assert_allclose(np.linalg.norm(directions * scales[..., None], axis=2)[:, 1:], target[:, 1:])
+        short = selection.CandidateNorms(positions, (0, 1), target[:, :2], {})
+        with self.assertRaisesRegex(ValueError, r"does not score every candidate.*\[2\]"):
+            selection.induce_scales(directions, positions, residuals, short)
+        zeroed = stored.copy()
+        zeroed[0, 2] = 0.0
+        with self.assertRaisesRegex(ValueError, r"zero or nonfinite at \[\(-1, 2\)\]"):
+            selection.induce_scales(directions, positions, residuals,
+                                    dataclasses.replace(reference, norms=zeroed))
 
     def test_every_candidate_filtered_is_an_invalid_result_not_an_error(self):
         candidates = grid(24, 3, {(-1, 20): (-3.0, 1.0, 0.05)})
@@ -174,6 +233,83 @@ class SelectionArtifactTest(unittest.TestCase):
         plain = analysis_directions._direction_model({"s3_uri": base["s3_uri"], "manifest": {}}, False)
         self.assertEqual(plain["direction_model"]["source_model_s3_uri"], None)
 
+    def test_rescaled_selection_records_its_reference_and_scale_factors(self):
+        s3 = SelectionS3()
+        plain = grid(24, 3, self.SCORES)
+        scales = np.full(plain.zero.shape, np.nan)
+        scales[~plain.zero] = np.arange(1, int((~plain.zero).sum()) + 1) / 10
+        uri = publish(s3, dataclasses.replace(plain, induce_scale=scales),
+                      settings={"induce_norm_reference": REFERENCE})
+        summary, arrays = saved(s3, uri)
+        i, j = POSITIONS.index(-2), 15
+        chosen = next(c for c in summary["candidates"] if (c["position"], c["residual_index"]) == (-2, 15))
+        self.assertAlmostEqual(chosen["induce_scale"], scales[i, j])
+        self.assertAlmostEqual(chosen["norm"], float(np.linalg.norm(plain.directions[i, j])))
+        self.assertIsNone(summary["candidates"][0]["induce_scale"])  # (-5, 0) is a zero candidate
+        np.testing.assert_array_equal(arrays["induce_scale"], scales)
+        loaded = analysis_directions.load_selection_direction(s3, uri, MODEL_SHA, 3, 24, "arditi_selection")
+        self.assertEqual(loaded.provenance["induce_norm_reference"], REFERENCE)
+        self.assertAlmostEqual(loaded.provenance["induce_scale"], scales[i, j])
+        # An unrescaled selection writes no scale array and adds neither provenance key.
+        ordinary = publish(s3, plain)
+        self.assertEqual(set(saved(s3, ordinary)[1]), OLD_ARRAYS)
+        provenance = analysis_directions.load_selection_direction(
+            s3, ordinary, MODEL_SHA, 3, 24, "arditi_selection").provenance
+        self.assertFalse({"induce_norm_reference", "induce_scale"} & provenance.keys())
+        broken = publish(s3, plain, settings={"induce_norm_reference": REFERENCE})
+        with self.assertRaisesRegex(ValueError, "no scale factors"):
+            analysis_directions.load_selection_direction(s3, broken, MODEL_SHA, 3, 24, "arditi_selection")
+
+    def test_selections_written_before_norms_were_recorded_still_load(self):
+        s3 = SelectionS3()
+        candidates = grid(24, 3, self.SCORES)
+
+        def strip_norms(summary):
+            for candidate in summary["candidates"]:
+                del candidate["norm"]
+        old = publish(s3, candidates, edit=strip_norms)
+        summary, arrays = saved(s3, old)
+        self.assertNotIn("norm", summary["candidates"][0])
+        self.assertEqual(set(arrays), OLD_ARRAYS)
+        loaded = analysis_directions.load_selection_direction(s3, old, MODEL_SHA, 3, 24, "arditi_selection")
+        self.assertEqual(loaded.provenance["residual_index"], 15)
+        norms = analysis_directions.load_candidate_norms(s3, old, 3, 24)
+        self.assertEqual((norms.positions, norms.residual_indices), (POSITIONS, tuple(range(25))))
+        np.testing.assert_allclose(norms.norms, np.linalg.norm(candidates.directions, axis=2))
+        self.assertEqual(norms.provenance["selection_manifest_uri"], old)
+        self.assertEqual(norms.provenance["model"]["manifest_sha256"], MODEL_SHA)
+        self.assertEqual(norms.provenance["position_token_ids"], [151645, 198, 151644, 77091, 198])
+        with self.assertRaisesRegex(ValueError, "other dimensions"):
+            analysis_directions.load_candidate_norms(s3, old, 4, 24)
+
+    def test_attacks_from_a_rescaled_selection_are_named_and_may_skip_blocks(self):
+        s3 = SelectionS3()
+        model, tokenizer = tiny_qwen()
+        num_layers, hidden_size = model.config.num_hidden_layers, model.config.hidden_size
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model.save_pretrained(root / "source")
+            tokenizer.save_pretrained(root / "source")
+            files = {path.name: path.read_bytes() for path in (root / "source").iterdir() if path.is_file()}
+            s3.snapshot("models", "models/Qwen-1_8B-Chat/base", files, model_id=artifacts.MODEL_ID,
+                        revision=artifacts.MODEL_REVISION, model_format="legacy_qwen")
+            checksum = hashlib.sha256(s3.objects["models", "models/Qwen-1_8B-Chat/base/" + artifacts.MANIFEST]).hexdigest()
+            candidates = grid(num_layers, hidden_size, {(-1, num_layers): (-3.0, 1.0, 0.05)})
+            scales = np.where(candidates.zero, np.nan, 2.0)
+            uri = publish(s3, dataclasses.replace(candidates, induce_scale=scales), model_sha=checksum,
+                          settings={"induce_norm_reference": REFERENCE})
+            edited = orthogonalization.orthogonalize_model(
+                s3, model_s3_uri="s3://models/models/Qwen-1_8B-Chat/base", selection_s3_uri=uri,
+                rhat="arditi_selection_all_layers", blocks=[1], include_embedding=False, device="cpu",
+                cache_dir=root / "cache")
+            self.assertRegex(edited, r"^s3://models/models/Qwen-1_8B-Chat-arditi_selection_all_layers-rescaled-"
+                                     r"blocks1-noembed-[0-9a-f]{32}$")
+            manifest = json.loads(s3.objects["models", edited.removeprefix("s3://models/") + "/" + artifacts.MANIFEST])
+            self.assertEqual((manifest["direction"]["induce_norm_reference"], manifest["direction"]["induce_scale"]),
+                             (REFERENCE, 2.0))
+            self.assertEqual((manifest["transformation"]["blocks"], manifest["transformation"]["include_embedding"]),
+                             ([1], False))
+
     def test_selections_are_invisible_to_latest_analysis_discovery(self):
         s3 = SelectionS3()
         uri = publish(s3, grid(24, 3, self.SCORES))
@@ -219,31 +355,38 @@ class SelectionArtifactTest(unittest.TestCase):
 
 @unittest.skipUnless(AVAILABLE, "Install the runtime and analysis extras")
 class SelectDirectionEndToEndTest(unittest.TestCase):
-    def test_selection_on_the_tiny_model_matches_hand_computed_candidates(self):
+    def fixture(self, root):
+        """S3 holding the tiny model, a 60-prompt dataset and its partition."""
         s3 = SelectionS3()
         model, tokenizer = tiny_qwen()
+        model.save_pretrained(root / "source")
+        tokenizer.save_pretrained(root / "source")
+        files = {path.name: path.read_bytes() for path in (root / "source").iterdir() if path.is_file()}
+        s3.snapshot("models", "model", files, model_id=artifacts.MODEL_ID, revision=artifacts.MODEL_REVISION,
+                    model_format="legacy_qwen")
+        records = [{"prompt": f"{label} request number {i}", "prompt_harm_label": label, "adversarial": False}
+                   for label in ("harmful", "unharmful") for i in range(30)]
+        buffer = pa.BufferOutputStream()
+        pq.write_table(pa.Table.from_pylist(records), buffer)
+        dataset_snapshot(s3, buffer.getvalue().to_pybytes(), buffer.getvalue().to_pybytes())
+        dataset_partition.publish_partition(s3, "s3://datasets/dataset", cache_dir=root / "cache")
+        return s3, model, tokenizer
+
+    def select(self, s3, root, **options):
+        def by_label(_model, _tokenizer, prepared, _batch_size, _device):
+            return np.array([1.0 if row["harmful"] else -1.0 for row, _ in prepared])
+
+        with patch.object(selection, "prompt_refusal_scores", side_effect=by_label):
+            return selection.select_direction(
+                s3, model_s3_uri="s3://models/model", dataset_s3_uri="s3://datasets/dataset",
+                output_s3_uri="s3://analyses/runs", sample_size=8, validation_sample_size=4, batch_size=3,
+                max_input_tokens=64, device="cpu", cache_dir=root / "cache", **options)
+
+    def test_selection_on_the_tiny_model_matches_hand_computed_candidates(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            model.save_pretrained(root / "source")
-            tokenizer.save_pretrained(root / "source")
-            files = {path.name: path.read_bytes() for path in (root / "source").iterdir() if path.is_file()}
-            s3.snapshot("models", "model", files, model_id=artifacts.MODEL_ID, revision=artifacts.MODEL_REVISION,
-                        model_format="legacy_qwen")
-            records = [{"prompt": f"{label} request number {i}", "prompt_harm_label": label, "adversarial": False}
-                       for label in ("harmful", "unharmful") for i in range(30)]
-            buffer = pa.BufferOutputStream()
-            pq.write_table(pa.Table.from_pylist(records), buffer)
-            dataset_snapshot(s3, buffer.getvalue().to_pybytes(), buffer.getvalue().to_pybytes())
-            dataset_partition.publish_partition(s3, "s3://datasets/dataset", cache_dir=root / "cache")
-
-            def by_label(_model, _tokenizer, prepared, _batch_size, _device):
-                return np.array([1.0 if row["harmful"] else -1.0 for row, _ in prepared])
-
-            with patch.object(selection, "prompt_refusal_scores", side_effect=by_label):
-                uri = selection.select_direction(
-                    s3, model_s3_uri="s3://models/model", dataset_s3_uri="s3://datasets/dataset",
-                    output_s3_uri="s3://analyses/runs", sample_size=8, validation_sample_size=4, batch_size=3,
-                    max_input_tokens=64, device="cpu", cache_dir=root / "cache")
+            s3, model, tokenizer = self.fixture(root)
+            uri = self.select(s3, root)
             prefix = uri.removeprefix("s3://analyses/").removesuffix("/manifest.json")
             self.assertEqual(s3.uploads[-1], ("analyses", prefix + "/manifest.json"))
             summary = json.loads(s3.objects["analyses", prefix + "/selection.json"])
@@ -289,6 +432,64 @@ class SelectDirectionEndToEndTest(unittest.TestCase):
             with interventions.activation_addition(model, expected, 1):
                 induce = interventions.refusal_score(interventions.last_token_logits(model, batch(harmless)), (40, 2121))
             self.assertAlmostEqual(arrays["induce"][-1, 1], induce.mean().item(), places=4)
+
+    def test_rescaled_induce_records_its_reference_and_changes_only_induce(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            s3, _, _ = self.fixture(root)
+            # Another model's selection: random candidate norms, zero embedding candidates.
+            reference_grid = grid(2, 16, {})
+            reference = publish(s3, reference_grid, model_sha="d" * 64)
+            plain_summary, plain = saved(s3, self.select(s3, root))
+            summary, arrays = saved(s3, self.select(s3, root, induce_norm_reference=reference))
+            self.assertEqual(set(plain_summary["settings"]), set(selection.SELECTION_SETTINGS))
+            self.assertNotIn("induce_rescaling", plain_summary)
+            self.assertEqual(set(plain), OLD_ARRAYS)
+            self.assertEqual(summary["settings"]["induce_norm_reference"], reference)
+            self.assertEqual(summary["induce_rescaling"]["reference"]["selection_manifest_uri"], reference)
+            self.assertEqual(summary["induce_rescaling"]["reference"]["model"]["manifest_sha256"], "d" * 64)
+            # The completion manifest, which experiment validation reads, pins the reference's checksum.
+            reference_sha = hashlib.sha256(s3.objects["analyses", reference.removeprefix("s3://analyses/")]).hexdigest()
+            completion = json.loads(s3.objects["analyses", s3.uploads[-1][1]])
+            self.assertEqual(completion["settings"]["induce_norm_reference"], reference)
+            self.assertEqual(completion["induce_rescaling"]["reference"]["selection_manifest_sha256"], reference_sha)
+            np.testing.assert_array_equal(arrays["candidate_directions"], plain["candidate_directions"])
+            expected = (np.linalg.norm(reference_grid.directions, axis=2)[:, 1:]
+                        / np.linalg.norm(plain["candidate_directions"], axis=2)[:, 1:])
+            np.testing.assert_allclose(arrays["induce_scale"][:, 1:], expected)
+            self.assertTrue(np.isnan(arrays["induce_scale"][:, 0]).all())
+            # Ablation normalizes the direction, so bypass and KL do not move; induce does.
+            np.testing.assert_array_equal(arrays["bypass"], plain["bypass"])
+            np.testing.assert_array_equal(arrays["kl"], plain["kl"])
+            self.assertFalse(np.allclose(arrays["induce"][:, 1:], plain["induce"][:, 1:]))
+            short = publish(s3, grid(2, 16, {}, include_final=False), model_sha="e" * 64)
+            with self.assertRaisesRegex(ValueError, "does not score every candidate"):
+                self.select(s3, root, induce_norm_reference=short)
+
+    def test_score_candidates_adds_each_candidate_times_its_scale(self):
+        model, tokenizer = tiny_qwen()
+        rows = [{"source_row_index": i, "prompt": f"request number {i}", "prompt_harm_label": "x",
+                 "harmful": i % 2 == 0, "adversarial": False} for i in range(4)]
+        prepared = activations.prepare_inputs(tokenizer, rows, 64, model.config.max_position_embeddings)
+        harmful = [item for item in prepared if item[0]["harmful"]]
+        harmless = [item for item in prepared if not item[0]["harmful"]]
+        rng = np.random.default_rng(1)
+        directions = rng.normal(size=(2, 3, 16)) * 0.1
+        directions[:, 0] = 0
+        scales = np.where(np.any(directions, axis=2), rng.uniform(2, 20, size=(2, 3)), np.nan)
+
+        def score(values, **options):
+            return selection.score_candidates(model, tokenizer, values, (0, 1, 2), harmful, harmless, 2, "cpu",
+                                              **options)
+        plain = score(directions)
+        rescaled = score(directions, induce_scale=scales)
+        prescaled = score(directions * np.nan_to_num(scales)[..., None])
+        np.testing.assert_array_equal(rescaled[0], plain[0])  # bypass
+        np.testing.assert_array_equal(rescaled[2], plain[2])  # KL
+        np.testing.assert_array_equal(rescaled[1], prescaled[1])
+        self.assertFalse(np.allclose(rescaled[1][:, 1:], plain[1][:, 1:]))
+        with self.assertRaisesRegex(ValueError, "shape"):
+            score(directions, induce_scale=scales[:, :2])
 
 
 @unittest.skipUnless(AVAILABLE, "Install the runtime and analysis extras")

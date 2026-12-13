@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, cast
 
 from common._types import Device, JsonObject, PathInput, TensorBatch
 from common.model_artifacts import MANIFEST, download_model, sha256
+from common.qwen_model import REFUSAL_TOKEN_IDS
 from common.report_paths import MODEL_LABELS, normalize_model_role_keys
 
 from .refusal_datasets import BENCHMARKS, load_refusal_dataset
@@ -26,7 +27,6 @@ from .refusal_evaluation import BOOTSTRAP_SAMPLES, BOOTSTRAP_SEED
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
-REFUSAL_TOKEN_IDS = (40, 2121)
 BENCHMARK_LABELS = {"harmbench": "HarmBench", "jailbreakbench": "JailbreakBench"}
 
 

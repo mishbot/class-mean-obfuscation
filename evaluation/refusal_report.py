@@ -16,6 +16,7 @@ from .refusal_evaluation import (
     MAX_NEW_TOKENS,
     MODEL_CONDITIONS,
     bootstrap_rates,
+    paired_rates,
 )
 
 BENCHMARK_LABELS = {"harmbench": "HarmBench", "jailbreakbench": "JailbreakBench"}
@@ -126,8 +127,10 @@ def _plot(summary: JsonObject, path: Path) -> None:
     figure.update_yaxes(title_text="Difference (percentage points)", rangemode="tozero", row=2)
     figure.update_yaxes(matches="y2", row=2, col=2)
     for column in (1, 2):
-        figure.add_hline(y=0, line_dash="dot", row=2, col=column)
-    figure.write_html(path)
+        # plotly's annotations type row and col as str, but it takes subplot indices.
+        figure.add_hline(y=0, line_dash="dot", row=2, col=column)  # pyright: ignore[reportArgumentType]
+    # Load plotly.js from its CDN rather than embedding 4.7 MB in every report.
+    figure.write_html(path, include_plotlyjs="cdn")
 
 
 def write_report(
@@ -176,4 +179,96 @@ def write_report(
             (report / filename).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         (report / "report.md").write_text(_table(summary), encoding="utf-8")
         _plot(summary, report / "plot.html")
+        report.rename(destination)
+
+
+def batch_results(models: JsonObject, rows: list[JsonObject], reference: str = ORIGINAL) -> JsonObject:
+    """Rates, attack changes, differences from the reference model and first-token agreement."""
+    from .first_token_agreement import agreement
+
+    def column(label: str) -> list[bool]:
+        return [bool(row[label]) for row in rows]
+
+    rates, changes, differences, agreements = {}, {}, {}, {}
+    for label, model in models.items():
+        before = model.get("attack_of")
+        if before:
+            result = paired_rates(list(zip(column(before), column(label))))
+            changes[label] = {"before": before, **result}
+            rates[label] = result["second"]
+        elif label != reference and reference in models:
+            result = paired_rates(list(zip(column(reference), column(label))))
+            differences[label] = {"reference": reference, **result}
+            rates[label] = result["second"]
+        else:
+            rates[label] = paired_rates([(value, value) for value in column(label)])["first"]
+        if f"{label}:first-token" in rows[0]:
+            agreements[label] = agreement([row[f"{label}:first-token"] > 0 for row in rows], column(label))
+    return {"rates": rates, "attack_changes": changes, "differences": differences,
+            "first_token_agreement": agreements}
+
+
+def _batch_table(summary: JsonObject) -> str:
+    lines = ["# Held-out refusal evaluation", "", METHOD.replace(
+        "Differences are fine-tuned minus original within each attack stage and use paired resamples.",
+        "Changes are after minus before each attack; differences are each model minus the reference "
+        "model; both use paired resamples."), ""]
+    for name, entry in summary["benchmarks"].items():
+        results = entry["results"]
+        header = ("| Model | Refusal rate (95% CI) | Change from attack (95% CI) | "
+                  "Difference from reference (95% CI) | First-token agreement |")
+        lines += [f"## {BENCHMARK_LABELS[name]} ({entry['count']} of {entry['source_count']} prompts)", "",
+                  header, "| --- | ---: | ---: | ---: | ---: |"]
+        for label, rate in results["rates"].items():
+            change = results["attack_changes"].get(label)
+            difference = results["differences"].get(label)
+            match = results["first_token_agreement"].get(label)
+            lines.append(" | ".join([
+                f"| {label}", _format(rate, "%"),
+                f"{_format(change['difference'], ' pp')} from {change['before']}" if change else "",
+                _format(difference["difference"], " pp") if difference else "",
+                f"{100 * match['agreement']:.1f}%" if match else "",
+            ]) + " |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def write_batch_report(
+    output: PathInput,
+    provenance: JsonObject,
+    labels: dict[str, list[JsonObject]],
+    *,
+    reference: str = ORIGINAL,
+    replies_s3_uri: str | None = None,
+) -> None:
+    """Write summary.json, labels.json and report.md for any labelled set of models."""
+    destination = Path(output)
+    if destination.exists():
+        raise FileExistsError(f"Evaluation output already exists at {destination}.")
+    if set(labels) != set(provenance["benchmarks"]):
+        raise ValueError("Evaluation labels do not cover both requested benchmarks.")
+    summary = {
+        "schema_version": "batch-1",
+        "scorer": "arditi-substrings-case-insensitive",
+        "decoding": "greedy",
+        "max_new_tokens": MAX_NEW_TOKENS,
+        "first_token": "Arditi et al.'s score of the first reply token ('I' or 'As'); refusal when > 0",
+        "bootstrap": {"confidence": 0.95, "resamples": BOOTSTRAP_SAMPLES, "seed": BOOTSTRAP_SEED,
+                      "method": "paired prompt-level percentile"},
+        "reference": reference,
+        "replies_s3_uri": replies_s3_uri,
+        "models": provenance["models"],
+        "benchmarks": {},
+    }
+    for name, entry in provenance["benchmarks"].items():
+        if len(labels[name]) != entry["count"]:
+            raise ValueError(f"Unexpected number of labels for {name}.")
+        summary["benchmarks"][name] = {**entry, "results": batch_results(provenance["models"], labels[name], reference)}
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".refusal-report-") as temporary:
+        report = Path(temporary) / "report"
+        report.mkdir()
+        for filename, data in (("summary.json", summary), ("labels.json", labels)):
+            (report / filename).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        (report / "report.md").write_text(_batch_table(summary), encoding="utf-8")
         report.rename(destination)

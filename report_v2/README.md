@@ -101,6 +101,9 @@ direction in v1. An attacker who accepts more damage to harmless outputs is outs
 | `images/class-mean-gap/`, `images/class-mean-gap-no-system/` | Gap, activation norms and probe F1 by layer, with and without the system message | `infra/scripts/plot_class_mean_gap.py` |
 | `images/shared-projection/` | Figure 3 at layers 10 and 11; `*-panels.csv` gives each panel's gap and class separation | `infra/scripts/plot_shared_projection.py` |
 | `images/training-curves/` | v1's three losses, their total and its validation checks | `infra/scripts/plot_training_curves.py` |
+| `training/<run>/` | Training log and summary of each configuration `run_config.py` trained (seeds 1–3 and the λ, α and β sweeps), copied from the model's `training/` folder in S3 | `infra/scripts/run_config.py` |
+| `images/training-curves/<run>/` | The same plot for each of those runs | `infra/scripts/plot_training_curves.py` |
+| `images/training-comparison/` | Training curves of the fine-tuned model and the ablation over seeds 0–3, and of the λ, α and β sweeps at seed 0 | `infra/scripts/plot_training_comparison.py` |
 | `first-token-agreement/` | Agreement table and every prompt's first-token score | `infra/scripts/first_token_agreement.py` |
 | `held-out-kl-lambda0/` | Held-out KL of the ablation | `infra/modal/evaluate_kl.py` |
 | `held-out-refusal-lambda0/` | Full-reply refusal on HarmBench and JailbreakBench for the original model and the ablation, before and after the simplified attack; "Fine-Tuned Model" there is the ablation | `infra/modal/evaluate_refusal.py` |
@@ -108,8 +111,8 @@ direction in v1. An attacker who accepts more damage to harmless outputs is outs
 | `fine-tuned-all-layers-validation-comparison.tex` | Replies of v1 before and after the r = 24 attack, 5 harmful and 5 harmless prompts | `infra/modal/compare_validation_outputs.py` |
 | `experiments.json`, `experiments/` | S3 URIs and full records of every experiment (v1, the ablation and the original model) and the two no-system collections | `infra/scripts/run_qwen_experiment.py` |
 
-The plot scripts also write interactive HTML files. They are left out here because each one embeds
-plotly.js (4.7 MB); run the script again to get them.
+The plot scripts and the held-out refusal reports also write interactive HTML files, which load
+plotly.js from its CDN. They are left out here; run the script again to get them.
 
 ## Where the runs and models are
 

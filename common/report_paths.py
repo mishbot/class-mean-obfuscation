@@ -38,13 +38,7 @@ def model_role(uri: str, *, allow_legacy: bool = False) -> ModelRole:
         prefix = MODEL_NAME + "-"
         if name.startswith(prefix) and len(name) > len(prefix):
             return FINE_TUNED
-        # Defense training publishes to models/trained/<run_id> by default.
-        if name == "trained" and remainder.partition("/")[2]:
-            return FINE_TUNED
-    raise ValueError(
-        f"Cannot classify {uri}. Expected models/{MODEL_NAME}, models/{MODEL_NAME}-<suffix> "
-        "or models/trained/<run_id>."
-    )
+    raise ValueError(f"Cannot classify {uri}. Expected models/{MODEL_NAME} or models/{MODEL_NAME}-<suffix>.")
 
 
 def analysis_model_role(model: JsonObject) -> ModelRole:
@@ -53,13 +47,7 @@ def analysis_model_role(model: JsonObject) -> ModelRole:
     uri = model["s3_uri"]
     if manifest.get("artifact_kind") == "orthogonalized_model":
         uri = manifest["source_model"]["s3_uri"]
-    try:
-        return model_role(uri, allow_legacy=True)
-    except ValueError:
-        # Local defense training lets callers choose the published snapshot name.
-        if manifest.get("artifact_kind") == "trained_model":
-            return FINE_TUNED
-        raise
+    return model_role(uri, allow_legacy=True)
 
 
 def direction_source_label(direction: JsonObject) -> str | None:

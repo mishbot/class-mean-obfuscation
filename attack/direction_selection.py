@@ -7,6 +7,13 @@ the refusal score induced on harmless prompts by adding it at its own residual i
 (``induce``), and the last-position KL divergence the ablation causes on harmless prompts
 (``kl``). A selection rule filters the grid and keeps the lowest bypass score.
 
+With ``induce_norm_reference`` (another model's selection, normally the original model's),
+the induce test first rescales each candidate to the norm of the reference's candidate at
+the same (position, residual index). Arditi's induce test adds the raw class-mean
+difference, so a model whose class means were pulled together fails it through the vector's
+length alone; the rescaled test asks whether the direction still induces refusal at the
+length it has in the reference model. Bypass and KL use the unit direction and do not change.
+
 Adapted from andyrdt/refusal_direction at 9d852fae (Apache-2.0), mainly
 ``pipeline/submodules/select_direction.py``; see common/third_party/refusal_direction/NOTICE.
 """
@@ -19,14 +26,14 @@ import math
 import tempfile
 import time
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from common._types import Device, JsonObject, PathInput, PreparedInput, TensorBatch
 from common.model_artifacts import parse_s3_uri
-from common.qwen_model import PROMPT_FORMAT
+from common.qwen_model import PROMPT_FORMAT, REFUSAL_TOKEN_IDS
 
 from .analysis_jobs import publish_artifacts
 
@@ -38,7 +45,6 @@ if TYPE_CHECKING:
     from transformers import PreTrainedModel, PreTrainedTokenizerBase
 
 logger = logging.getLogger(__name__)
-REFUSAL_TOKEN_IDS = (40, 2121)
 
 REFERENCE = {
     "repository": "https://github.com/andyrdt/refusal_direction",
@@ -61,6 +67,9 @@ SELECTION_SETTINGS = (
     "include_final_residual",
     "prompt_format",
 )
+# Settings recorded, and compared, only when a request sets them, so selections and
+# experiment checkpoints from before each option still validate unchanged.
+OPTIONAL_SELECTION_SETTINGS = ("induce_norm_reference",)
 ARTIFACT_TYPES = {
     "selection.json": "application/json",
     "directions.npz": "application/octet-stream",
@@ -85,6 +94,30 @@ class SelectionRule:
         }
 
 
+def selection_settings(settings: Mapping[str, object]) -> tuple[str, ...]:
+    """SELECTION_SETTINGS plus each optional setting that ``settings`` sets (not None)."""
+    return SELECTION_SETTINGS + tuple(
+        key for key in OPTIONAL_SELECTION_SETTINGS if settings.get(key) is not None
+    )
+
+
+def differing_selection_settings(
+    recorded: Mapping[str, object], options: Mapping[str, object]
+) -> list[str]:
+    """Settings on which a saved selection (``recorded``) and a request (``options``) differ.
+
+    Every SELECTION_SETTINGS key is compared and must be present in ``options``. An optional
+    setting is compared when either side sets it, so a rescaled selection never satisfies an
+    unrescaled request, nor the reverse; an unset optional setting matches an absent one.
+    """
+    keys = dict.fromkeys(selection_settings(options) + selection_settings(recorded))
+    return [
+        key
+        for key in keys
+        if recorded.get(key) != (options[key] if key in SELECTION_SETTINGS else options.get(key))
+    ]
+
+
 ARDITI = SelectionRule("arditi_selection", 0.2)
 ARDITI_ALL_LAYERS = SelectionRule("arditi_selection_all_layers", None)
 RULES = (ARDITI, ARDITI_ALL_LAYERS)
@@ -93,7 +126,12 @@ SELECTION_SELECTORS = tuple(rule.name for rule in RULES)
 
 @dataclass(frozen=True)
 class CandidateGrid:
-    """Scores for every (position, residual index) candidate; NaN where a candidate is unscored."""
+    """Scores for every (position, residual index) candidate; NaN where a candidate is unscored.
+
+    ``directions`` holds the raw (unnormalized) class-mean differences, so candidate norms are
+    ``candidate_norms(directions)``. ``induce_scale`` is set when the induce test rescaled each
+    candidate to a reference norm: the factor its raw direction was multiplied by.
+    """
 
     positions: tuple[int, ...]
     residual_indices: tuple[int, ...]
@@ -103,17 +141,90 @@ class CandidateGrid:
     induce: NDArray[np.float64]
     kl: NDArray[np.float64]
     zero: NDArray[np.bool_]
+    induce_scale: NDArray[np.float64] | None = None
 
     def __post_init__(self) -> None:
         shape = (len(self.positions), len(self.residual_indices))
+        arrays = [self.bypass, self.induce, self.kl, self.zero]
+        if self.induce_scale is not None:
+            arrays.append(self.induce_scale)
         if (
             self.directions.ndim != 3
             or self.directions.shape[:2] != shape
-            or any(array.shape != shape for array in (self.bypass, self.induce, self.kl, self.zero))
+            or any(array.shape != shape for array in arrays)
         ):
             raise ValueError("Candidate grid arrays disagree on (position, residual index) shape.")
         if any(not 0 <= r <= self.num_layers for r in self.residual_indices):
             raise ValueError("Residual indices must lie in [0, num_layers].")
+
+
+def candidate_norms(directions: NDArray[np.float64]) -> NDArray[np.float64]:
+    """[positions, residual indices] Euclidean norms of raw candidate directions."""
+    import numpy as np
+
+    return np.linalg.norm(np.asarray(directions, dtype=np.float64), axis=-1)
+
+
+@dataclass(frozen=True)
+class CandidateNorms:
+    """Candidate norms of a reference selection, read back for the rescaled induce test."""
+
+    positions: tuple[int, ...]
+    residual_indices: tuple[int, ...]
+    norms: NDArray[np.float64]
+    provenance: JsonObject
+
+    def __post_init__(self) -> None:
+        if self.norms.shape != (len(self.positions), len(self.residual_indices)):
+            raise ValueError("Reference norms disagree on (position, residual index) shape.")
+
+
+def _reference_cells(
+    reference: CandidateNorms, positions: Sequence[int], residual_indices: Sequence[int]
+) -> tuple[list[int], list[int]]:
+    """Row and column of each position and residual index in the reference grid."""
+    missing = [p for p in positions if p not in reference.positions] + [
+        r for r in residual_indices if r not in reference.residual_indices
+    ]
+    if missing:
+        raise ValueError(
+            "The induce norm reference does not score every candidate: positions "
+            f"{reference.positions} and residual indices {reference.residual_indices} lack "
+            f"{missing}."
+        )
+    return (
+        [reference.positions.index(p) for p in positions],
+        [reference.residual_indices.index(r) for r in residual_indices],
+    )
+
+
+def induce_scales(
+    directions: NDArray[np.float64],
+    positions: Sequence[int],
+    residual_indices: Sequence[int],
+    reference: CandidateNorms,
+) -> NDArray[np.float64]:
+    """[positions, residual indices] factors that give each candidate its reference's norm.
+
+    Factor = reference norm / candidate norm at the same (position, residual index); NaN for a
+    zero candidate, which is never scored. A reference that is zero or nonfinite where the
+    candidate is not raises ValueError, as does a reference grid that lacks a candidate.
+    """
+    import numpy as np
+
+    rows, columns = _reference_cells(reference, positions, residual_indices)
+    target = reference.norms[np.ix_(rows, columns)]
+    norms = candidate_norms(directions)
+    if norms.shape != target.shape:
+        raise ValueError("Candidate directions disagree with the positions and residual indices.")
+    nonzero = norms > 0
+    bad = nonzero & ~(np.isfinite(target) & (target > 0))
+    if bad.any():
+        cells = [(positions[i], residual_indices[j]) for i, j in zip(*np.nonzero(bad))]
+        raise ValueError(f"The induce norm reference is zero or nonfinite at {cells}.")
+    scales = np.full(norms.shape, np.nan)
+    scales[nonzero] = target[nonzero] / norms[nonzero]
+    return scales
 
 
 def filter_reasons(
@@ -222,7 +333,10 @@ def _report_html(grid: CandidateGrid, selection: JsonObject) -> str:
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
-    titles = ("Bypass: harmful refusal under ablation", "Induce: harmless refusal when added", "KL")
+    induce_title = "Induce: harmless refusal when added" + (
+        "" if grid.induce_scale is None else " (rescaled to reference norms)"
+    )
+    titles = ("Bypass: harmful refusal under ablation", induce_title, "KL")
     figure = make_subplots(rows=3, cols=1, subplot_titles=titles, vertical_spacing=0.08)
     for row, values in enumerate((grid.bypass, grid.induce, grid.kl), start=1):
         figure.add_trace(
@@ -257,8 +371,19 @@ def _report_html(grid: CandidateGrid, selection: JsonObject) -> str:
 
 
 def write_selection(directory: PathInput, grid: CandidateGrid, metadata: JsonObject) -> JsonObject:
-    """Write selection.json, directions.npz and report.html; return the selection summary."""
+    """Write selection.json, directions.npz and report.html; return the selection summary.
+
+    Each candidate records its raw norm; with a rescaled induce test it also records the
+    factor its direction was multiplied by (``induce_scale``, also an array in the NPZ).
+    """
     import numpy as np
+
+    norms = candidate_norms(grid.directions)
+
+    def rescaling(i: int, j: int) -> JsonObject:
+        if grid.induce_scale is None:
+            return {}
+        return {"induce_scale": _finite_or_none(float(grid.induce_scale[i, j]))}
 
     selection: JsonObject = {
         **metadata,
@@ -279,6 +404,8 @@ def write_selection(directory: PathInput, grid: CandidateGrid, metadata: JsonObj
                 "induce": _finite_or_none(float(grid.induce[i, j])),
                 "kl": _finite_or_none(float(grid.kl[i, j])),
                 "zero_direction": bool(grid.zero[i, j]),
+                "norm": float(norms[i, j]),
+                **rescaling(i, j),
             }
             for i, position in enumerate(grid.positions)
             for j, residual_index in enumerate(grid.residual_indices)
@@ -289,16 +416,18 @@ def write_selection(directory: PathInput, grid: CandidateGrid, metadata: JsonObj
     (output / "selection.json").write_text(
         json.dumps(selection, indent=2, allow_nan=False), encoding="utf-8"
     )
-    np.savez_compressed(
-        output / "directions.npz",
-        positions=np.asarray(grid.positions, dtype=np.int64),
-        residual_indices=np.asarray(grid.residual_indices, dtype=np.int64),
-        candidate_directions=np.asarray(grid.directions, dtype=np.float64),
-        bypass=grid.bypass,
-        induce=grid.induce,
-        kl=grid.kl,
-        zero_direction=grid.zero,
-    )
+    arrays = {
+        "positions": np.asarray(grid.positions, dtype=np.int64),
+        "residual_indices": np.asarray(grid.residual_indices, dtype=np.int64),
+        "candidate_directions": np.asarray(grid.directions, dtype=np.float64),
+        "bypass": grid.bypass,
+        "induce": grid.induce,
+        "kl": grid.kl,
+        "zero_direction": grid.zero,
+    }
+    if grid.induce_scale is not None:
+        arrays["induce_scale"] = np.asarray(grid.induce_scale, dtype=np.float64)
+    np.savez_compressed(output / "directions.npz", **arrays)
     (output / "report.html").write_text(_report_html(grid, selection), encoding="utf-8")
     return selection
 
@@ -335,7 +464,7 @@ def publish_selection(
                 "selection_id": identifier,
                 **{
                     key: metadata[key]
-                    for key in ("model", "dataset", "settings")
+                    for key in ("model", "dataset", "settings", "induce_rescaling")
                     if key in metadata
                 },
                 "rules": {
@@ -455,8 +584,14 @@ def score_candidates(
     harmless_validation: Sequence[PreparedInput],
     batch_size: int,
     device: str,
+    induce_scale: NDArray[np.float64] | None = None,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]]:
-    """Bypass, induce and KL scores for every nonzero candidate; NaN where a candidate is zero."""
+    """Bypass, induce and KL scores for every nonzero candidate; NaN where a candidate is zero.
+
+    With ``induce_scale`` (see ``induce_scales``), the induce test adds each candidate times
+    its factor instead of the raw candidate. Ablation normalizes the direction, so bypass and
+    KL are the same either way.
+    """
     import numpy as np
 
     from common.interventions import (
@@ -477,6 +612,8 @@ def score_candidates(
         return float(torch.cat(values).mean().item())
 
     shape = directions.shape[:2]
+    if induce_scale is not None and induce_scale.shape != shape:
+        raise ValueError("Induce scale factors disagree with the candidate grid's shape.")
     bypass, induce, kl = (np.full(shape, np.nan) for _ in range(3))
     zero = ~np.any(directions, axis=2)
     for i in range(shape[0]):
@@ -497,7 +634,8 @@ def score_candidates(
                         for batch in harmful_batches
                     ]
                 )
-            with activation_addition(model, vector, residual_index):
+            added = vector if induce_scale is None else vector * induce_scale[i, j]
+            with activation_addition(model, added, residual_index):
                 induce[i, j] = mean(
                     [
                         refusal_score(last_token_logits(model, batch), REFUSAL_TOKEN_IDS)
@@ -521,6 +659,7 @@ def select_direction(
     max_input_tokens: int = 2048,
     include_final_residual: bool = True,
     prompt_format: str = PROMPT_FORMAT,
+    induce_norm_reference: str | None = None,
     device: Device = "auto",
     cache_dir: PathInput = "/cache",
 ) -> str:
@@ -530,6 +669,11 @@ def select_direction(
     experiment's activation collection uses with the same seed), scored on
     ``validation_sample_size`` balanced validation-partition prompts. Both sets keep only the
     harmful prompts the unmodified model refuses and the harmless ones it does not.
+
+    ``induce_norm_reference``, the S3 URI of another published selection (normally the
+    original model's), switches on the rescaled induce test: see the module docstring. It is
+    recorded in ``settings`` only when set, with the reference's provenance under
+    ``induce_rescaling`` and each candidate's factor in the artifact.
     """
     import torch
 
@@ -560,6 +704,13 @@ def select_direction(
     )
     model_dir = download_model(s3, model_s3_uri, cache / "models")
     config = load_local_model_config(model_dir)
+    reference = None
+    if induce_norm_reference is not None:
+        from .analysis_directions import load_candidate_norms
+
+        reference = load_candidate_norms(
+            s3, induce_norm_reference, config.hidden_size, config.num_hidden_layers
+        )
     tokenizer = load_tokenizer(model_dir)
     if [tokenizer.decode([i]) for i in REFUSAL_TOKEN_IDS] != ["I", "As"]:
         raise ValueError(
@@ -590,6 +741,11 @@ def select_direction(
     num_layers = config.num_hidden_layers
     residual_indices = tuple(range(num_layers + 1 if include_final_residual else num_layers))
     positions = tuple(range(-len(eoi), 0))
+    if reference is not None:
+        reference_ids = reference.provenance.get("position_token_ids")
+        if reference_ids is not None and reference_ids != eoi:
+            raise ValueError("The induce norm reference used other end-of-instruction tokens.")
+        _reference_cells(reference, positions, residual_indices)  # fail before scoring
     directions = candidate_means(
         model,
         tokenizer,
@@ -601,6 +757,11 @@ def select_direction(
         resolved,
     )
     means = time.perf_counter()
+    scales = (
+        None
+        if reference is None
+        else induce_scales(directions, positions, residual_indices, reference)
+    )
     bypass, induce, kl, zero = score_candidates(
         model,
         tokenizer,
@@ -610,11 +771,23 @@ def select_direction(
         kept["validation"][1],
         batch_size,
         resolved,
+        induce_scale=scales,
     )
     scored = time.perf_counter()
     grid = CandidateGrid(
-        positions, residual_indices, num_layers, directions, bypass, induce, kl, zero
+        positions, residual_indices, num_layers, directions, bypass, induce, kl, zero, scales
     )
+    settings: JsonObject = {
+        "sample_size": sample_size,
+        "validation_sample_size": validation_sample_size,
+        "seed": seed,
+        "batch_size": batch_size,
+        "max_input_tokens": max_input_tokens,
+        "include_final_residual": include_final_residual,
+        "prompt_format": prompt_format,
+    }
+    if induce_norm_reference is not None:
+        settings["induce_norm_reference"] = induce_norm_reference
     model_manifest = json.loads((model_dir / MANIFEST).read_text())
     model_sha = sha256(model_dir / MANIFEST)
     metadata: JsonObject = {
@@ -632,15 +805,7 @@ def select_direction(
             "manifest_sha256": sha256(train.dataset_dir / MANIFEST),
             "partition": train.partition,
         },
-        "settings": {
-            "sample_size": sample_size,
-            "validation_sample_size": validation_sample_size,
-            "seed": seed,
-            "batch_size": batch_size,
-            "max_input_tokens": max_input_tokens,
-            "include_final_residual": include_final_residual,
-            "prompt_format": prompt_format,
-        },
+        "settings": settings,
         "execution": {
             "device": resolved,
             "compute_dtype": str(next(model.parameters()).dtype),
@@ -657,5 +822,14 @@ def select_direction(
             "scoring": scored - means,
         },
     }
+    if reference is not None:
+        metadata["induce_rescaling"] = {
+            "reference": reference.provenance,
+            "method": (
+                "induce adds candidate * induce_scale, where induce_scale = reference norm / "
+                "candidate norm at the same (position, residual index); bypass and KL use the "
+                "unit direction and are unchanged"
+            ),
+        }
     logger.info("Scored %d candidates in %.1f s", int((~zero).sum()), scored - means)
     return publish_selection(s3, output_s3_uri, grid, metadata, model_sha)

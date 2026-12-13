@@ -1,7 +1,6 @@
 """Held-out KL(original || fine-tuned) on benign validation prompts."""
 
 import json
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,7 +15,8 @@ from evaluation.kl_evaluation import (
     prepare_kl_evaluation,
 )
 from evaluation.kl_report import write_kl_report
-from infra.modal._runner import modal_image_name, run_task
+from infra.modal._reference import pin_reference
+from infra.modal._runner import run_task
 
 app = modal.App("cs182-kl-evaluation-cli")
 
@@ -42,7 +42,8 @@ def main(
     import boto3
 
     destination = Path(output).expanduser()
-    reference = runtime_image or os.environ.get("CS182_MODAL_IMAGE", "")
+    # Empty means CS182_MODAL_IMAGE, and an unset variable means the native image.
+    reference = pin_reference(runtime_image)
     if not 1 <= max_new_tokens <= 1024 or batch_size < 1 or seed < 0:
         raise ValueError(
             "Expected 1-1024 new tokens, a positive batch size and a nonnegative seed."
@@ -52,9 +53,6 @@ def main(
             raise ValueError("Pass --output to select the evaluation report directory.")
         if destination.exists():
             raise FileExistsError(f"Evaluation output already exists at {destination}.")
-        if not reference:
-            raise ValueError("Set CS182_MODAL_IMAGE or pass --runtime-image.")
-        modal_image_name(reference)
         if not 1 <= timeout <= 86400:
             raise ValueError("--timeout must be between 1 and 86400 seconds.")
     with TemporaryDirectory(prefix="cs182-kl-preflight-") as cache:
