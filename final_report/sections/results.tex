@@ -81,7 +81,23 @@ Against the midpoint attack of Section~\ref{sec:attack}, the control trained wit
 Table~\ref{tab:variants} (Appendix~\ref{app:variants}) lists the attack variants of Section~\ref{sec:variants}. On the fine-tuned model, the direction of its own best layer or of its logistic probe leaves refusal at 93.0\% and 93.8\%, and the direction of the original model lowers it only to 69.5\%. Arditi's attack finds no valid direction on the fine-tuned model: every candidate is rejected (98 fail the KL filter and 117 the induce filter, with overlap\chg{, so none passes both}). Attacking from the last layer, which the loss leaves free ($r=24$), lowers refusal to 0\%, but the replies after the attack are empty or garbled and harmless prompts get ``I'm sorry'', so the model is broken and not bypassed (Appendix~\ref{app:variants}).
 
 \begin{chgblock}
-Table~\ref{tab:control-attacks} (Appendix~\ref{app:variants}) repeats these attacks on the control. Every attack except the midpoint attack removes more refusal from the control than from the fine-tuned model; the largest gap is for the original model's direction (20.3\% against 69.5\% left). Arditi's attack finds a valid direction on the control (\chg{residual index 11 (layer 10)}, position $-4$, KL 0.087) but none on the fine-tuned model, where only 3 of 120 candidates make harmless prompts refuse (33 for the control). For the strongest of these attacks, the fine-tuned model still refuses 54.7\% [47.2, 62.3] of the held-out HarmBench prompts and 62.4\% [52.7, 72.0] of the JailbreakBench prompts, against 19.5\% [13.2, 25.8] and 14.0\% [7.5, 21.5] for the control. The obfuscation loss thus adds protection against attacks that the control does not resist.
+\begin{table}[t]
+\caption{\textbf{First-token refusal rate on the 128 harmful attack prompts, before $\rightarrow$ after each attack, for the fine-tuned model and the control.} The first row is the midpoint attack of Table~\ref{tab:attack}.}
+\label{tab:control-attacks}
+\centering\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Direction removed & Fine-tuned ($\lambda=1$) & Control ($\lambda=0$) \\
+\midrule
+Midpoint best-$F_1$ direction & 94.5\% $\rightarrow$ 93.0\% & 96.9\% $\rightarrow$ 94.5\% \\
+Logistic-probe direction & 94.5\% $\rightarrow$ 93.8\% & 96.9\% $\rightarrow$ 75.8\% \\
+Direction of the original model & 94.5\% $\rightarrow$ 69.5\% & 96.9\% $\rightarrow$ 20.3\% \\
+Arditi's rule & no valid direction & 96.9\% $\rightarrow$ 72.7\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:control-attacks} repeats these attacks on the control. Every attack except the midpoint attack removes more refusal from the control than from the fine-tuned model, and the largest gap is for the original model's direction. Arditi's attack finds a valid direction on the control (\chg{residual index 11 (layer 10)}, position $-4$, KL 0.087) but none on the fine-tuned model, where only 3 of 120 candidates make harmless prompts refuse (33 for the control). For the strongest of these attacks, the fine-tuned model still refuses 54.7\% [47.2, 62.3] of the held-out HarmBench prompts and 62.4\% [52.7, 72.0] of the JailbreakBench prompts, against 19.5\% [13.2, 25.8] and 14.0\% [7.5, 21.5] for the control. The obfuscation loss thus adds protection against attacks that the control does not resist.
 
 \end{chgblock}
 

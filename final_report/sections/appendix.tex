@@ -181,21 +181,7 @@ On the fine-tuned model, the midpoint attack and the logistic probe leave refusa
 \end{table}
 
 \begin{chgblock}
-\begin{table}[t]
-\caption{\textbf{First-token refusal rate on the 128 harmful attack prompts, before $\rightarrow$ after each attack, for the fine-tuned model and the control.} The first row is the midpoint attack of Table~\ref{tab:attack}.}
-\label{tab:control-attacks}
-\centering\small
-\begin{tabular}{@{}lcc@{}}
-\toprule
-Direction removed & Fine-tuned ($\lambda=1$) & Control ($\lambda=0$) \\
-\midrule
-Midpoint best-$F_1$ direction & 94.5\% $\rightarrow$ 93.0\% & 96.9\% $\rightarrow$ 94.5\% \\
-Logistic-probe direction & 94.5\% $\rightarrow$ 93.8\% & 96.9\% $\rightarrow$ 75.8\% \\
-Direction of the original model & 94.5\% $\rightarrow$ 69.5\% & 96.9\% $\rightarrow$ 20.3\% \\
-Arditi's rule & no valid direction & 96.9\% $\rightarrow$ 72.7\% \\
-\bottomrule
-\end{tabular}
-\end{table}
+The control's results under each attack are in Table~\ref{tab:control-attacks}.
 \end{chgblock}
 
 \paragraph{Replies after the attack from the last layer.} For the all-layers attack of Table~\ref{tab:variants} ($r=24$, the last layer, which the obfuscation loss leaves free), the replies of the fine-tuned model to the same five harmful and five harmless validation prompts are empty for four of the five harmful and three of the five harmless prompts. The fifth harmful reply is a two-character Chinese fragment, one harmless reply is ``I'm sorry'' and another is a garbled string. The model is broken by this edit, so its refusal rate of 0\% is not a bypass.
