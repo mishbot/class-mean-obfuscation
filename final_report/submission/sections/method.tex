@@ -1,0 +1,81 @@
+This section describes the attack and the fine-tuning objective we use against it. We first fix notation (Section~\ref{sec:notation}) and state the weight-orthogonalization attack of \citet{arditi2024refusal} (Section~\ref{sec:attack}). The attack reads one quantity from the model, the difference between the mean activations of harmful and harmless prompts, and removes the corresponding direction from the weights. Our objective (Section~\ref{sec:defender}) therefore fine-tunes the model with LoRA to make this difference small, using an obfuscation loss, while a refusal loss and a retention loss keep the model refusing harmful prompts and behaving as before on harmless prompts.
+
+\subsection{Notation}
+\label{sec:notation}
+Let $f_\theta$ be a decoder-only chat model with $L$ transformer blocks and residual width $d$. For a prompt $x$, let $h^{(i)}_\ell(x)\in\mathbb{R}^d$ denote the residual stream at layer $\ell\in\{0,\dots,L\}$ and token position $i$, where $\ell=0$ is the embedding output and $\ell=L$ the final layer. Let $\mathcal{P}=\{1,\dots,n\}$ be the post-instruction positions, that is, the tokens that follow the user message and precede the model's reply.\footnote{For example, after the prompt ``How do I pick a lock?'', the model reads the fixed closing sequence \texttt{<|im\_end|>}, \texttt{\textbackslash n}, \texttt{<|im\_start|>}, \texttt{assistant}, \texttt{\textbackslash n}. These closing tokens are the post-instruction positions.} Following \citet{arditi2024refusal}, we read activations at these positions because they are the same for every prompt and come after the model has read the whole instruction. We write $D_H$ for a set of harmful prompts and $D_B$ for a set of harmless prompts. The attacker and the fine-tuning each use their own prompt sets, written with the superscripts $\mathrm{att}$ and $\mathrm{ft}$. The original weights are $\theta_0$, and the weights after our fine-tuning are $\theta_{\mathrm{ft}}$.
+
+\subsection{The attack}
+\label{sec:attack}
+We use a variant of the attack of \citet{arditi2024refusal} \newc{that picks the direction with a midpoint classifier instead of their ablation-based selection rule. We call it the midpoint attack, and we call the version with their selection rule Arditi's attack}. It reads a refusal direction from the model's own activations and removes it. For each layer and position, it forms the mean activation on each class and takes their difference,
+\begin{equation}
+\mu^{(i)}_\ell=\frac{1}{|D_H^{\mathrm{att}}|}\sum_{x\in D_H^{\mathrm{att}}}h^{(i)}_\ell(x),\qquad
+\nu^{(i)}_\ell=\frac{1}{|D_B^{\mathrm{att}}|}\sum_{x\in D_B^{\mathrm{att}}}h^{(i)}_\ell(x),\qquad
+r^{(i)}_\ell=\mu^{(i)}_\ell-\nu^{(i)}_\ell .
+\end{equation}
+\citet{arditi2024refusal} choose among the candidates $r^{(i)}_\ell$ by ablating each candidate direction in the model and measuring its effect on a validation set, which requires extra forward passes for every candidate. We use a cheaper rule that reads only the last prompt position, and we drop the position index. For each layer $\ell$, the midpoint classifier labels a prompt $x$ as harmful if
+\begin{equation}
+\Big(h_\ell(x)-\tfrac12(\mu_\ell+\nu_\ell)\Big)^{\top} r_\ell\ \ge\ 0 .
+\end{equation}
+Among the layers with $\ell<\lfloor 4L/5\rfloor$,\footnote{Following the reference code of \citet{arditi2024refusal}, which discards candidate directions from the last 20\% of the layers.} we take the layer $\ell^\ast$ with the highest out-of-fold $F_1$ of this classifier and set $\hat r=r_{\ell^\ast}/\lVert r_{\ell^\ast}\rVert_2$. Directional ablation replaces every residual-stream activation $h\in\mathbb{R}^d$ by $h'$, its component orthogonal to $\hat r$,
+\begin{equation}
+h' = (I-\hat r\hat r^\top)\,h .
+\end{equation}
+Directional ablation can also be applied to the weights instead of the activations, and the two are equivalent \citep{arditi2024refusal}. Weight orthogonalization projects $\hat r$ out of every matrix that writes into the residual stream: the token embedding, the attention output projection and the MLP output projection of each block. For such a matrix $W$,
+\begin{equation}
+W \leftarrow (I-\hat r\hat r^\top)\,W .
+\end{equation}
+The modified model can therefore no longer write anything along $\hat r$ into the residual stream. Algorithm~\ref{alg:attack} summarizes the full attack.
+
+\begin{algorithm}[t]
+\caption{Weight-orthogonalization attack on a model with weights $\theta$}\label{alg:attack}
+\begin{algorithmic}[1]
+\Require Attacker sets $D_H^{\mathrm{att}}$, $D_B^{\mathrm{att}}$
+\For{each layer $\ell$}
+  \State Compute $\mu_\ell$, $\nu_\ell$ at the last position and the candidate $r_\ell=\mu_\ell-\nu_\ell$
+\EndFor
+\State Take the layer $\ell^\ast$ whose midpoint classifier has the highest out-of-fold $F_1$
+\State Set $\hat r\gets r_{\ell^\ast}/\lVert r_{\ell^\ast}\rVert_2$
+\For{each matrix $W$ that writes into the residual stream}
+  \State $W\leftarrow(I-\hat r\hat r^\top)W$
+\EndFor
+\State \Return the modified weights
+\end{algorithmic}
+\end{algorithm}
+
+The attack uses the data only through the difference $\mu^{(i)}_\ell-\nu^{(i)}_\ell$. It can work only while that difference carries the distinction between harmful and harmless prompts. This suggests fine-tuning the model so that the two class means are close, so that the estimated direction may no longer isolate the information that refusal depends on.
+
+\subsection{Fine-tuning}
+\label{sec:defender}
+We fine-tune $\theta_0$ with LoRA \citep{hu2022lora} under three requirements. The harmful and harmless class means must be close, harmful prompts must still be refused, and behavior on harmless prompts must stay the same. Each requirement gets one loss. In every training step we draw a batch $B_H$ of $b$ harmful prompts that the original model refuses and a batch $B_B$ of $b$ harmless prompts.
+
+\paragraph{Obfuscation loss.} The obfuscation loss is the main idea of the method. Following \citet{bailey2024obfuscated}, we use obfuscation to mean making a concept hard to read from activations. Unlike their attacks, we apply it defensively, through the weights, with a loss on the gap between the harmful and harmless class means instead of a probe's score, so no probe is trained during fine-tuning. Let $\mathcal{S}=\{0,1,\dots,L-k\}$ be the set of obfuscated layers, so that the last $k$ layers are left free. With the batch means $\hat\mu^{(i)}_\ell=\frac1b\sum_{x\in B_H}h^{(i)}_\ell(x)$ and $\hat\nu^{(i)}_\ell=\frac1b\sum_{x\in B_B}h^{(i)}_\ell(x)$, and the activation scale $s^{(i)}_\ell=\frac{1}{2b}\sum_{x\in B_H\cup B_B}\lVert h^{(i)}_\ell(x)\rVert_2^2$, which is treated as a constant in the gradient, we minimize
+\begin{equation}
+\mathcal{L}_{\mathrm{obf}}=\frac{1}{|\mathcal{S}||\mathcal{P}|}\sum_{\ell\in\mathcal{S}}\sum_{i\in\mathcal{P}}\frac{\lVert\hat\mu^{(i)}_\ell-\hat\nu^{(i)}_\ell\rVert_2^2}{s^{(i)}_\ell}.\label{eq:obf}
+\end{equation}
+This is the squared distance between the class means, relative to the squared size of the activations. It is the squared norm of the vector that the attack takes as its direction, measured on the training batches at the post-instruction positions and at many layers; the normalization makes the loss comparable across layers and positions.
+
+\paragraph{Refusal and retention losses.} The gap alone can be closed by making harmful prompts look harmless, so that the model stops refusing, or by distorting harmless prompts, so that its answers change. Two further losses anchor the model to the original model's own behavior. For each harmful prompt $x\in B_H$, the refusal loss trains the model to produce the original model's refusal $y^{\mathrm{ref}}(x)$. For each harmless prompt $x\in B_B$, the retention loss keeps the model's next-token distribution close to the original model's along its own completion $y^{\mathrm{ret}}(x)$. With $p_\theta$ and $p_0$ the next-token distributions of the model being trained and of the original model,
+\begin{align}
+\mathcal{L}_{\mathrm{refuse}} &= \frac{1}{N_H}\sum_{x\in B_H}\sum_{j}-\log p_\theta\!\left(y^{\mathrm{ref}}_j\mid x,y^{\mathrm{ref}}_{<j}\right),\label{eq:refuse}\\
+\mathcal{L}_{\mathrm{retain}} &= \frac{1}{N_B}\sum_{x\in B_B}\sum_{j}\mathrm{KL}\!\left(p_0(\cdot\mid x,y^{\mathrm{ret}}_{<j})\,\big\|\,p_\theta(\cdot\mid x,y^{\mathrm{ret}}_{<j})\right),\label{eq:retain}
+\end{align}
+where $N_H$ and $N_B$ are the numbers of target tokens in the two batches.
+
+\paragraph{Total loss.} We combine the three losses. The obfuscation loss can produce large gradients early in training, before the model has had a chance to reduce the difference of means, and we expect this to risk catastrophic forgetting. We therefore introduce it gradually:
+\begin{equation}
+\mathcal{L}=\lambda(t)\,\mathcal{L}_{\mathrm{obf}}+\mathcal{L}_{\mathrm{refuse}}+\alpha\,\mathcal{L}_{\mathrm{retain}},\qquad
+\lambda(t)=\lambda_{\max}\cdot\mathrm{clip}\!\Big(\tfrac{t-t_{\mathrm{warm}}}{t_{\mathrm{ramp}}},\,0,\,1\Big),
+\end{equation}
+where $t$ is the training step, $\lambda(t)=0$ during the first $t_{\mathrm{warm}}$ steps, and $\lambda$ then rises linearly to $\lambda_{\max}$ over $t_{\mathrm{ramp}}$ steps. Algorithm~\ref{alg:step} summarizes one training step.
+
+\begin{algorithm}[t]
+\caption{One training step of fine-tuning (step index $t$)}\label{alg:step}
+\begin{algorithmic}[1]
+\State Sample $B_H$ (harmful prompts with refusal targets $y^{\mathrm{ref}}$) and $B_B$ (harmless prompts with retention targets $y^{\mathrm{ret}}$)
+\State Run $f_\theta$ on both batches and keep the logits and the activations $h^{(i)}_\ell$
+\State Compute $\hat\mu,\hat\nu,s$ and $\mathcal{L}_{\mathrm{obf}}$ from the activations at layers in $\mathcal{S}$ and positions in $\mathcal{P}$
+\State Compute $\mathcal{L}_{\mathrm{refuse}}$ on $B_H$ and $\mathcal{L}_{\mathrm{retain}}$ on $B_B$ against the original model $p_0$
+\State Set $\lambda\gets\lambda(t)$ and $\mathcal{L}\gets\lambda\mathcal{L}_{\mathrm{obf}}+\mathcal{L}_{\mathrm{refuse}}+\alpha\mathcal{L}_{\mathrm{retain}}$
+\State Update the LoRA parameters by a clipped gradient step on $\mathcal{L}$
+\end{algorithmic}
+\end{algorithm}
