@@ -16,6 +16,25 @@ the original and fine-tuned models, and writes Table 1 with confidence intervals
 [reproduce/README.md](reproduce/README.md) for the steps, the expected results and a Modal option
 for machines without a GPU.
 
+## Reproducing the final report
+
+The final report is [`final_report/main.pdf`](final_report/main.pdf) (build with `latexmk -pdf main.tex` in `final_report/`). The tag `final-report` marks the commit it describes. Every number in the report comes from a saved result in this repository, so you can check a number without a GPU or a cloud account; the last column says what you need to run it again.
+
+<!-- replication-map:start -->
+| Report item | Saved result | Command to rerun | Needs |
+|---|---|---|---|
+| Table 1: refusal before and after the midpoint attack | `report_v2/table1/table1.md` | `reproduce/run_all.sh` | NVIDIA GPU, or Modal |
+| Held-out refusal after the attack (Section 5.3) | `report_v1/held-out-refusal-before-after/`, `report_v2/held-out-refusal-lambda0/` | `evaluation/refusal_evaluation.py` | GPU or Modal, AWS |
+| Held-out KL and perplexity (Section 5.5) | `report_v1/held-out-kl/`, `report_v2/held-out-kl-lambda0/` | `evaluation/kl_evaluation.py` | GPU or Modal, AWS |
+| Class-mean gap and separability (Section 5.4) | `report_v2/images/class-mean-gap/`, `report_v2/images/shared-projection/` | `infra/scripts/plot_class_mean_gap.py` | AWS |
+| Stronger attacks and the control (Section 5.6) | `report_v2/attack-variants.tex`, `report_v2/held-out-refusal-transferred-v1/`, `report_v2/held-out-refusal-transferred-lambda0/` | `infra/scripts/summarize_attack_variants.py` | AWS, Modal |
+| Direction selection (Arditi et al.'s rule) | `infra/direction_selection.md` | `infra/scripts/plot_direction_selection.py` | AWS |
+| Sensitivity sweep, seeds and loss curves (Appendix A.1, A.2) | `report_v2/training/`, `report_v2/images/training-comparison/` | `reproduce/modal_train.py`, `infra/scripts/run_config.py --batch all` | Modal, AWS |
+| First-token metric against full replies (Appendix A.8) | `report_v2/first-token-agreement/agreement.md` | `infra/scripts/first_token_agreement.py` | GPU or Modal |
+<!-- replication-map:end -->
+
+Steps and expected results for Table 1 are in [reproduce/README.md](reproduce/README.md); the other runs are described in [report_v2/README.md](report_v2/README.md). `reproduce/check_paths.py` fails if a path in the table above does not exist.
+
 ## Layout
 
 ```
