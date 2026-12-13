@@ -1,0 +1,117 @@
+\begin{thebibliography}{16}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Arditi et~al.(2024)Arditi, Obeso, Syed, Paleka, Panickssery, Gurnee,
+  and Nanda]{arditi2024refusal}
+Andy Arditi, Oscar Obeso, Aaquib Syed, Daniel Paleka, Nina Panickssery, Wes
+  Gurnee, and Neel Nanda.
+\newblock Refusal in language models is mediated by a single direction, 2024.
+\newblock URL \url{https://arxiv.org/abs/2406.11717}.
+
+\bibitem[Bai et~al.(2023)]{bai2023qwen}
+Jinze Bai et~al.
+\newblock Qwen technical report.
+\newblock \emph{arXiv preprint arXiv:2309.16609}, 2023.
+
+\bibitem[Bailey et~al.(2024)Bailey, Serrano, Sheshadri, Seleznyov, Taylor,
+  Jenner, Hilton, Casper, Guestrin, and Emmons]{bailey2024obfuscated}
+Luke Bailey, Alex Serrano, Abhay Sheshadri, Mikhail Seleznyov, Jordan Taylor,
+  Erik Jenner, Jacob Hilton, Stephen Casper, Carlos Guestrin, and Scott Emmons.
+\newblock Obfuscated activations bypass {LLM} latent-space defenses, 2024.
+\newblock URL \url{https://arxiv.org/abs/2412.09565}.
+
+\bibitem[Belrose et~al.(2023)Belrose, Schneider-Joseph, Ravfogel, Cotterell,
+  Raff, and Biderman]{belrose2023leace}
+Nora Belrose, David Schneider-Joseph, Shauli Ravfogel, Ryan Cotterell, Edward
+  Raff, and Stella Biderman.
+\newblock {LEACE}: Perfect linear concept erasure in closed form, 2023.
+\newblock URL \url{https://arxiv.org/abs/2306.03819}.
+
+\bibitem[Gao et~al.(2026)Gao, Xie, Wu, Liu, and Fang]{gao2026bait}
+Tian Gao, Zhipeng Xie, Yuhao Wu, Junhua Liu, and Xin Fang.
+\newblock Bait-and-recover: Poisoning internal refusal signals to defend {LLMs}
+  against white-box editing jailbreaks.
+\newblock In \emph{Proceedings of AACL}, 2026.
+\newblock URL \url{https://aclanthology.org/2026.aacl-long.74}.
+
+\bibitem[Hu et~al.(2022)Hu, Shen, Wallis, Allen-Zhu, Li, Wang, Wang, and
+  Chen]{hu2022lora}
+Edward~J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean
+  Wang, Lu~Wang, and Weizhu Chen.
+\newblock {LoRA}: Low-rank adaptation of large language models.
+\newblock In \emph{International Conference on Learning Representations}, 2022.
+
+\bibitem[Kuo et~al.(2026)Kuo, Smith, and Yadav]{kuo2026art}
+Kevin Kuo, Virginia Smith, and Chhavi Yadav.
+\newblock Open-weight {LLM} fine-tuning defenses are susceptible to simple
+  attacks, 2026.
+\newblock URL \url{https://arxiv.org/abs/2605.26526}.
+
+\bibitem[Lermen et~al.(2023)Lermen, Rogers-Smith, and Ladish]{lermen2023lora}
+Simon Lermen, Charlie Rogers-Smith, and Jeffrey Ladish.
+\newblock {LoRA} fine-tuning efficiently undoes safety training in {Llama
+  2-Chat 70B}, 2023.
+\newblock URL \url{https://arxiv.org/abs/2310.20624}.
+
+\bibitem[Mazeika et~al.(2024)Mazeika, Phan, Yin, Zou, Wang,
+  et~al.]{mazeika2024harmbench}
+Mantas Mazeika, Long Phan, Xuwang Yin, Andy Zou, Zifan Wang, et~al.
+\newblock {HarmBench}: A standardized evaluation framework for automated red
+  teaming and robust refusal, 2024.
+\newblock URL \url{https://arxiv.org/abs/2402.04249}.
+
+\bibitem[Qi et~al.(2023)Qi, Zeng, Xie, Chen, Jia, Mittal, and
+  Henderson]{qi2023finetuning}
+Xiangyu Qi, Yi~Zeng, Tinghao Xie, Pin-Yu Chen, Ruoxi Jia, Prateek Mittal, and
+  Peter Henderson.
+\newblock Fine-tuning aligned language models compromises safety, even when
+  users do not intend to!, 2023.
+\newblock URL \url{https://arxiv.org/abs/2310.03693}.
+
+\bibitem[Russinovich(2026)]{russinovich2026foolsgold}
+Mark Russinovich.
+\newblock Fool's gold: Defensive deception against safety-removal attacks on
+  open-weight models, 2026.
+\newblock URL \url{https://arxiv.org/abs/2608.17202}.
+
+\bibitem[Shairah et~al.(2025)Shairah, Hammoud, Ghanem, and
+  Turkiyyah]{abushairah2025extended}
+Harethah~Abu Shairah, Hasan Abed Al~Kader Hammoud, Bernard Ghanem, and George
+  Turkiyyah.
+\newblock An embarrassingly simple defense against {LLM} abliteration attacks,
+  2025.
+\newblock URL \url{https://arxiv.org/abs/2505.19056}.
+
+\bibitem[Tamirisa et~al.(2024)Tamirisa, Bharathi, Phan, Zhou, Gatti, Suresh,
+  Lin, Wang, Wang, Arel, Zou, Song, Li, Hendrycks, and
+  Mazeika]{tamirisa2024tamper}
+Rishub Tamirisa, Bhrugu Bharathi, Long Phan, Andy Zhou, Alice Gatti, Tarun
+  Suresh, Maxwell Lin, Justin Wang, Rowan Wang, Ron Arel, Andy Zou, Dawn Song,
+  Bo~Li, Dan Hendrycks, and Mantas Mazeika.
+\newblock Tamper-resistant safeguards for open-weight {LLMs}, 2024.
+\newblock URL \url{https://arxiv.org/abs/2408.00761}.
+
+\bibitem[Wang et~al.(2026)Wang, Zhu, and Wang]{wang2026seam}
+Yuhui Wang, Rongyi Zhu, and Ting Wang.
+\newblock Self-destructive language models, 2026.
+\newblock URL \url{https://arxiv.org/abs/2505.12186}.
+
+\bibitem[Zou et~al.(2023)Zou, Phan, Chen, Campbell, Guo, et~al.]{zou2023repe}
+Andy Zou, Long Phan, Sarah Chen, James Campbell, Phillip Guo, et~al.
+\newblock Representation engineering: A top-down approach to {AI} transparency,
+  2023.
+\newblock URL \url{https://arxiv.org/abs/2310.01405}.
+
+\bibitem[Zou et~al.(2024)Zou, Phan, Wang, Duenas, Lin, Andriushchenko, Wang,
+  Kolter, Fredrikson, and Hendrycks]{zou2024circuit}
+Andy Zou, Long Phan, Justin Wang, Derek Duenas, Maxwell Lin, Maksym
+  Andriushchenko, Rowan Wang, J.~Zico Kolter, Matt Fredrikson, and Dan
+  Hendrycks.
+\newblock Improving alignment and robustness with circuit breakers, 2024.
+\newblock URL \url{https://arxiv.org/abs/2406.04313}.
+
+\end{thebibliography}

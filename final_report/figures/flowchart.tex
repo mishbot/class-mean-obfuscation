@@ -1,0 +1,21 @@
+% Figure 1: experiment overview. Included from sections/intro.tex inside \resizebox{\linewidth}{!}{...}.
+\begin{tikzpicture}[
+  font=\footnotesize,
+  >=Stealth,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=1.0cm, inner sep=4pt},
+  sub/.style={draw, rounded corners=2pt, fill=white, align=center, minimum width=5.0cm, minimum height=1.0cm, inner sep=2pt, font=\scriptsize}
+]
+\node[box, minimum width=2.2cm] (orig) at (0,0) {Original\\model};
+\node[draw, rounded corners=3pt, fill=black!6, minimum width=5.6cm, minimum height=4.5cm] (grp) at (4.6,0) {};
+\node[anchor=north] at ([yshift=-3pt]grp.north) {\textbf{LoRA fine-tuning}};
+\node[sub] (s3) at (4.6,0.95)  {\textbf{Obfuscation loss} (Eq.~\eqref{eq:obf})\\make harmful and harmless\\activations similar};
+\node[sub] (s1) at (4.6,-0.15) {\textbf{Refusal loss} (Eq.~\eqref{eq:refuse})\\keep refusing harmful prompts};
+\node[sub] (s2) at (4.6,-1.25) {\textbf{Retention loss} (Eq.~\eqref{eq:retain})\\stay close to the original model\\on harmless prompts};
+\node[box, minimum width=2.3cm] (atk) at (9.9,0) {Weight-edit\\attack};
+\node[box, minimum width=2.3cm] (cmp) at (13.0,0) {Compare refusal\\before / after};
+
+\draw[->] (orig.east) -- (grp.west);
+\draw[->] (grp.east) -- (atk.west);
+\draw[->] (atk.east) -- (cmp.west);
+\draw[->] (orig.north) -- ++(0,2.9) -| (atk.north);
+\end{tikzpicture}
